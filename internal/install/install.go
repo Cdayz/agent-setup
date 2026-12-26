@@ -2,6 +2,7 @@
 package install
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +92,21 @@ const settingsTemplate = `{
       "Bash(chmod -R 777:*)"
     ]
   },
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "allowWrite": [
+        "~/go/pkg/mod",
+        "~/Library/Caches/go-build",
+        "~/.cache"
+      ]
+    },
+    "network": {
+      "allowLocalBinding": true,
+      "allowAllUnixSockets": false
+    }
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -134,8 +150,20 @@ type Options struct {
 	DryRun bool
 }
 
+// sections pulls the managed blocks out of the embedded template.
+func sections() (hooks, statusLine, permissions json.RawMessage, err error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(settingsTemplate), &doc); err != nil {
+		return nil, nil, nil, fmt.Errorf("embedded template: %w", err)
+	}
+	return doc["hooks"], doc["statusLine"], doc["permissions"], nil
+}
+
 // Run scaffolds .claude/settings.json into the target directory and returns
-// the paths it wrote (or would write, in dry-run mode).
+// the paths it wrote (or would write, in dry-run mode). A missing file gets
+// the full template; a file already managed by agentctl gets only the
+// managed blocks (hooks, statusLine) rewritten — everything else, like a
+// sandbox block, is preserved. Foreign files are refused without Force.
 func Run(opts Options) ([]string, error) {
 	dir := opts.Dir
 	if dir == "" {
@@ -143,10 +171,36 @@ func Run(opts Options) ([]string, error) {
 	}
 	target := filepath.Join(dir, ".claude", "settings.json")
 
-	if raw, err := os.ReadFile(target); err == nil { // #nosec G304 -- target comes from the operator's command-line argument
-		if !strings.Contains(string(raw), hookCommand) && !opts.Force {
-			return nil, fmt.Errorf("%s: %w", target, ErrForeignSettings)
+	raw, readErr := os.ReadFile(target) // #nosec G304 -- target comes from the operator's command-line argument
+	managed := readErr == nil && strings.Contains(string(raw), hookCommand)
+
+	var out []byte
+	switch {
+	case readErr != nil:
+		out = []byte(settingsTemplate)
+	case managed:
+		hooks, statusLine, permissions, err := sections()
+		if err != nil {
+			return nil, err
 		}
+		var doc map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("%s: %w", target, err)
+		}
+		doc["hooks"] = hooks
+		doc["statusLine"] = statusLine
+		if _, ok := doc["permissions"]; !ok {
+			doc["permissions"] = permissions
+		}
+		out, err = json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return nil, fmt.Errorf("encode settings: %w", err)
+		}
+		out = append(out, '\n')
+	case opts.Force:
+		out = []byte(settingsTemplate)
+	default:
+		return nil, fmt.Errorf("%s: %w", target, ErrForeignSettings)
 	}
 
 	if opts.DryRun {
@@ -155,7 +209,7 @@ func Run(opts Options) ([]string, error) {
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return nil, fmt.Errorf("create .claude dir: %w", err)
 	}
-	if err := os.WriteFile(target, []byte(settingsTemplate), 0o600); err != nil {
+	if err := os.WriteFile(target, out, 0o600); err != nil {
 		return nil, fmt.Errorf("write settings: %w", err)
 	}
 	return []string{target}, nil
