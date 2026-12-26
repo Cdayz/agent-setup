@@ -19,6 +19,9 @@ Go tooling for agent harnesses. Single binary `agentctl`: statusline, pre-tool-c
 - `internal/harness` — neutral contracts (`PreToolAdapter`, `StatusAdapter`); `internal/harness/claudecode` — wire adapter
 - `internal/usage` — `Provider` contract + cache; `internal/usage/zai` — z.ai coding-plan provider
 - `internal/secretstore` — OS keychain interface (macOS `security`, Linux `secret-tool`); backs `agentctl token` and `quota.token_keychain`
+- `internal/secretscan` — built-in narrow secret scanner (fallback for the guard)
+- `internal/translate` — grep→rg and find→fd rewrites for the `updatedInput` path
+- `internal/install` — scaffolds `.claude/settings.json` into target repos (`agentctl install`)
 - `internal/logging` — zerolog console logger (`AGENTCTL_LOG=debug`); CLI is cobra with auto-registered `completion`
 - `internal/rules` — policy engine + default rule set
 - `internal/app` — composition; `cmd/agentctl` — thin CLI

@@ -11,6 +11,13 @@ import (
 	"github.com/cdayz/agents-setup/internal/config"
 )
 
+func TestPlanBaseURLStripsAnthropicSuffix(t *testing.T) {
+	require.Equal(t, "https://api.z.ai", config.PlanBaseURL("https://api.z.ai/api/anthropic"))
+	require.Equal(t, "https://api.z.ai", config.PlanBaseURL("https://api.z.ai/api/anthropic/"))
+	require.Equal(t, "https://api.z.ai", config.PlanBaseURL("https://api.z.ai"))
+	require.Equal(t, "https://open.bigmodel.cn", config.PlanBaseURL("https://open.bigmodel.cn/api/anthropic"))
+}
+
 func clearConfigEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("AGENTCTL_CONFIG", "")

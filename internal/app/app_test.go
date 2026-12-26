@@ -3,6 +3,8 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,14 +47,22 @@ func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *b
 		Audit:    audit.Disabled(),
 		Now:      func() time.Time { return time.UnixMilli(1798500000000) },
 		Width:    10,
+		NoColor:  true,
 	}, &stdout
 }
 
-func TestRunPreToolHookDeniesGrepWithHint(t *testing.T) {
+func TestRunPreToolHookRewritesGrepToRipgrep(t *testing.T) {
 	deps, stdout := testDeps(t, `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"grep -n foo ."}}`, fixedUsage{})
 	require.NoError(t, deps.RunPreToolHook(context.Background()))
+	require.Contains(t, stdout.String(), `"permissionDecision":"allow"`)
+	require.Contains(t, stdout.String(), `"updatedInput":{"command":"rg -n -- foo ."}`)
+}
+
+func TestRunPreToolHookDeniesUntranslatableGrep(t *testing.T) {
+	deps, stdout := testDeps(t, `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"grep -P '\\d+' ."}}`, fixedUsage{})
+	require.NoError(t, deps.RunPreToolHook(context.Background()))
 	require.Contains(t, stdout.String(), `"permissionDecision":"deny"`)
-	require.Contains(t, stdout.String(), "use `rg`")
+	require.Contains(t, stdout.String(), "rg")
 }
 
 func TestRunPreToolHookAllowsUnmatchedCall(t *testing.T) {
@@ -107,4 +117,66 @@ func TestRunQuotaRefreshWritesCacheAndPrintsWindows(t *testing.T) {
 func TestRunQuotaShowWithoutCacheErrors(t *testing.T) {
 	deps, _ := testDeps(t, "", fixedUsage{})
 	require.ErrorContains(t, deps.RunQuotaShow(), "agentctl quota refresh")
+}
+
+func TestRunAuditShowAndStats(t *testing.T) {
+	deps, stdout := testDeps(t, "", fixedUsage{})
+	deps.AuditPath = filepath.Join(t.TempDir(), "audit.jsonl")
+	logger := audit.New(deps.AuditPath)
+	logger.Record(audit.Entry{ToolName: "Bash", Decision: "deny", RuleID: "prefer-rg", Detail: "grep x"})
+	logger.Record(audit.Entry{ToolName: "Write", Decision: "advise", RuleID: "env-file-write", Detail: ".env"})
+
+	require.NoError(t, deps.RunAuditShow(20))
+	require.Contains(t, stdout.String(), "deny prefer-rg Bash grep x")
+	require.Contains(t, stdout.String(), "advise env-file-write Write .env")
+
+	require.NoError(t, deps.RunAuditStats())
+	require.Contains(t, stdout.String(), "prefer-rg deny\t1")
+	require.Contains(t, stdout.String(), "total\t2")
+}
+
+func TestRunAuditShowWithoutLogErrors(t *testing.T) {
+	deps, _ := testDeps(t, "", fixedUsage{})
+	deps.AuditPath = filepath.Join(t.TempDir(), "missing.jsonl")
+	require.ErrorContains(t, deps.RunAuditShow(20), "no audit log yet")
+}
+
+func TestRunSecretGuardFlagsLeak(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "leaked.txt")
+	require.NoError(t, os.WriteFile(path, []byte("token = AKIAIOSFODNN7EXAMPLE\n"), 0o600))
+	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Write","tool_input":{"file_path":"`+path+`"}}`, fixedUsage{})
+	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { return "aws-access-key: line 1\n", true, nil }
+
+	err := deps.RunSecretGuard(context.Background())
+	require.ErrorIs(t, err, app.ErrSecretsFound)
+	require.Contains(t, err.Error(), path)
+}
+
+func TestRunSecretGuardPassesCleanFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "clean.txt")
+	require.NoError(t, os.WriteFile(path, []byte("hello\n"), 0o600))
+	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Write","tool_input":{"file_path":"`+path+`"}}`, fixedUsage{})
+	calls := 0
+	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { calls++; return "", false, nil }
+
+	require.NoError(t, deps.RunSecretGuard(context.Background()))
+	require.Equal(t, 1, calls)
+}
+
+func TestRunSecretGuardSkipsNonFileTools(t *testing.T) {
+	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Bash","tool_input":{"command":"ls"}}`, fixedUsage{})
+	calls := 0
+	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { calls++; return "", false, nil }
+
+	require.NoError(t, deps.RunSecretGuard(context.Background()))
+	require.Zero(t, calls)
+}
+
+func TestRunSecretGuardSurvivesScannerFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.txt")
+	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
+	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Write","tool_input":{"file_path":"`+path+`"}}`, fixedUsage{})
+	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { return "", false, errors.New("gitleaks: unknown command") }
+
+	require.NoError(t, deps.RunSecretGuard(context.Background()))
 }

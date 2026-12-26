@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/cdayz/agents-setup/internal/rules"
 )
@@ -118,6 +119,16 @@ func EnsureTokenKeychain(candidates []string) (string, error) {
 		return "", fmt.Errorf("write config: %w", err)
 	}
 	return target, nil
+}
+
+// PlanBaseURL derives the coding-plan base host from an ANTHROPIC_BASE_URL
+// value by stripping the Anthropic-protocol path suffix (/api/anthropic).
+func PlanBaseURL(anthropicBase string) string {
+	base := strings.TrimRight(anthropicBase, "/")
+	if rest, found := strings.CutSuffix(base, "/api/anthropic"); found {
+		base = rest
+	}
+	return base
 }
 
 func Load(paths []string) (File, error) {

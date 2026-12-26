@@ -17,6 +17,7 @@ type Rule struct {
 	FileRegex       string   `json:"file_regex,omitempty"`
 	Decision        Decision `json:"decision"`
 	Reason          string   `json:"reason"`
+	TranslateTo     string   `json:"translate_to,omitempty"`
 	Once            bool     `json:"once,omitempty"`
 	Disabled        bool     `json:"disabled,omitempty"`
 }

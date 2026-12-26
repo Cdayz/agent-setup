@@ -21,16 +21,24 @@ const (
 )
 
 // Decision is the policy verdict for a ToolCall. Reason is the block message
-// for Deny and the injected context for Advise.
+// for Deny and the injected context for Advise. RewriteCommand, when set with
+// Allow, asks the adapter to replace the invocation with the rewritten one
+// via the harness's input-update mechanism.
 type Decision struct {
-	Kind   DecisionKind
-	Reason string
+	Kind           DecisionKind
+	Reason         string
+	RewriteCommand string
 }
 
 // StatusInfo is what a status line needs to know about the running session.
 type StatusInfo struct {
-	Model  string
-	Effort string
+	Model          string
+	Effort         string
+	Dir            string
+	GitBranch      string
+	GitDirty       int
+	ContextPercent *float64
+	CostUSD        *float64
 }
 
 // PreToolAdapter converts between a harness's pre-tool-call wire format and

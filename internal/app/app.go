@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -14,6 +15,7 @@ import (
 	"github.com/cdayz/agents-setup/internal/harness"
 	"github.com/cdayz/agents-setup/internal/rules"
 	"github.com/cdayz/agents-setup/internal/statusline"
+	"github.com/cdayz/agents-setup/internal/translate"
 	"github.com/cdayz/agents-setup/internal/uiutil"
 	"github.com/cdayz/agents-setup/internal/usage"
 )
@@ -34,10 +36,27 @@ type Deps struct {
 	Cache    usage.Cache
 	CacheTTL time.Duration
 
-	Audit   *audit.Logger
+	Audit      *audit.Logger
+	AuditPath  string
+	SecretScan SecretScanRunner
+
 	Now     func() time.Time
 	Width   int
 	NoColor bool
+	ShowCost bool
+	ShowGit  bool
+	Home     string
+
+	// GitInfo reports the branch and dirty-entry count for a directory; ok
+	// is false outside a git work tree.
+	GitInfo func(dir string) (branch string, dirty int, ok bool)
+
+	// LookPath is exec.LookPath; injectable for doctor tests.
+	LookPath func(string) (string, error)
+
+	// Token and TokenTrace expose the resolved quota token to doctor.
+	Token      string
+	TokenTrace []string
 }
 
 func (d Deps) RunStatusline(ctx context.Context) error {
@@ -45,6 +64,12 @@ func (d Deps) RunStatusline(ctx context.Context) error {
 	info, err := d.Status.DecodeStatus(raw)
 	if err != nil {
 		info = harness.StatusInfo{}
+	}
+	if d.ShowGit && info.Dir != "" && d.GitInfo != nil {
+		if branch, dirty, ok := d.GitInfo(info.Dir); ok {
+			info.GitBranch = branch
+			info.GitDirty = dirty
+		}
 	}
 	now := d.now()
 	u, embedded := embeddedUsage(d.Status, raw)
@@ -58,6 +83,8 @@ func (d Deps) RunStatusline(ctx context.Context) error {
 		Now:       now(),
 		NoColor:   d.NoColor,
 		EmptyHint: hint,
+		Home:      d.Home,
+		ShowCost:  d.ShowCost,
 	}))
 	return nil
 }
@@ -86,6 +113,17 @@ func (d Deps) RunPreToolHook(ctx context.Context) error {
 			decision = harness.Decision{Kind: harness.DecisionDeny, Reason: rule.Reason}
 		case rules.DecisionAdvise:
 			decision = harness.Decision{Kind: harness.DecisionAdvise, Reason: rule.Reason}
+		}
+		// A deny with a known safe translation becomes allow-with-rewrite:
+		// the harness swaps in the rewritten command without a retry round-trip.
+		if rule.TranslateTo != "" && decision.Kind == harness.DecisionDeny {
+			if rewritten, ok := translate.For(rule.TranslateTo, call.Command); ok {
+				decision = harness.Decision{
+					Kind:           harness.DecisionAllow,
+					Reason:         "rewritten: " + rewritten,
+					RewriteCommand: rewritten,
+				}
+			}
 		}
 		d.Audit.Record(audit.Entry{
 			SessionID: call.SessionID,
@@ -125,6 +163,43 @@ func (d Deps) printWindows(u usage.Usage) {
 	for _, w := range u.Windows {
 		fmt.Fprintf(d.Stdout, "%s\t%.1f%%\tresets %s\n", w.Label, w.UsedPercent, uiutil.HumanizeRemaining(w.ResetsAt, now))
 	}
+}
+
+func (d Deps) RunAuditShow(limit int) error {
+	entries, err := audit.ReadAll(d.AuditPath)
+	if err != nil {
+		return fmt.Errorf("no audit log yet — decisions land in %s as the hook fires", d.AuditPath)
+	}
+	if len(entries) > limit {
+		entries = entries[len(entries)-limit:]
+	}
+	for _, e := range entries {
+		fmt.Fprintf(d.Stdout, "%s %s %s %s %s\n", e.Time.Format("01-02 15:04:05"), e.Decision, e.RuleID, e.ToolName, e.Detail)
+	}
+	return nil
+}
+
+func (d Deps) RunAuditStats() error {
+	entries, err := audit.ReadAll(d.AuditPath)
+	if err != nil {
+		return fmt.Errorf("no audit log yet — decisions land in %s as the hook fires", d.AuditPath)
+	}
+	counts := map[string]int{}
+	total := 0
+	for _, e := range entries {
+		counts[e.RuleID+" "+e.Decision]++
+		total++
+	}
+	keys := make([]string, 0, len(counts))
+	for k := range counts {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		fmt.Fprintf(d.Stdout, "%s\t%d\n", k, counts[k])
+	}
+	fmt.Fprintf(d.Stdout, "total\t%d\n", total)
+	return nil
 }
 
 func (d Deps) emit(payload []byte) {

@@ -58,6 +58,21 @@ func TestEncodePreToolDecisionAllow(t *testing.T) {
 	require.NoError(t, json.Unmarshal(raw, &out))
 	specific := out["hookSpecificOutput"].(map[string]any)
 	require.Equal(t, "allow", specific["permissionDecision"])
+	require.NotContains(t, specific, "updatedInput")
+}
+
+func TestEncodePreToolDecisionAllowWithRewrite(t *testing.T) {
+	raw := claudecode.PreTool{}.EncodePreToolDecision(harness.Decision{
+		Kind:           harness.DecisionAllow,
+		Reason:         "rewritten: rg -n -- foo .",
+		RewriteCommand: "rg -n -- foo .",
+	})
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(raw, &out))
+	specific := out["hookSpecificOutput"].(map[string]any)
+	require.Equal(t, "allow", specific["permissionDecision"])
+	input := specific["updatedInput"].(map[string]any)
+	require.Equal(t, "rg -n -- foo .", input["command"])
 }
 
 func TestDecodeStatusReadsEffortLevel(t *testing.T) {

@@ -48,10 +48,17 @@ func (PreTool) DecodePreToolCall(raw []byte) (harness.ToolCall, error) {
 }
 
 type hookSpecificOutput struct {
-	HookEventName            string `json:"hookEventName"`
-	PermissionDecision       string `json:"permissionDecision,omitempty"`
-	PermissionDecisionReason string `json:"permissionDecisionReason,omitempty"`
-	AdditionalContext        string `json:"additionalContext,omitempty"`
+	HookEventName            string        `json:"hookEventName"`
+	PermissionDecision       string        `json:"permissionDecision,omitempty"`
+	PermissionDecisionReason string        `json:"permissionDecisionReason,omitempty"`
+	AdditionalContext        string        `json:"additionalContext,omitempty"`
+	UpdatedInput             *updatedInput `json:"updatedInput,omitempty"`
+}
+
+// updatedInput replaces the entire tool_input; only shell commands are
+// rewritten, so only the command field is carried.
+type updatedInput struct {
+	Command string `json:"command"`
 }
 
 func (PreTool) EncodePreToolDecision(d harness.Decision) []byte {
@@ -67,6 +74,9 @@ func (PreTool) EncodePreToolDecision(d harness.Decision) []byte {
 		out.HookSpecificOutput.AdditionalContext = d.Reason
 	default:
 		out.HookSpecificOutput.PermissionDecision = "allow"
+		if d.RewriteCommand != "" {
+			out.HookSpecificOutput.UpdatedInput = &updatedInput{Command: d.RewriteCommand}
+		}
 	}
 	raw, _ := json.Marshal(out)
 	return raw
@@ -80,6 +90,15 @@ type statusInput struct {
 	Effort struct {
 		Level string `json:"level"`
 	} `json:"effort"`
+	Workspace struct {
+		CurrentDir string `json:"current_dir"`
+	} `json:"workspace"`
+	ContextWindow struct {
+		UsedPercentage *float64 `json:"used_percentage"`
+	} `json:"context_window"`
+	Cost struct {
+		TotalCostUSD *float64 `json:"total_cost_usd"`
+	} `json:"cost"`
 	RateLimits *rateLimits `json:"rate_limits"`
 }
 
@@ -102,7 +121,10 @@ func (Status) DecodeStatus(raw []byte) (harness.StatusInfo, error) {
 	if model == "" {
 		model = in.Model.ID
 	}
-	return harness.StatusInfo{Model: model, Effort: in.Effort.Level}, nil
+	info := harness.StatusInfo{Model: model, Effort: in.Effort.Level, Dir: in.Workspace.CurrentDir}
+	info.ContextPercent = in.ContextWindow.UsedPercentage
+	info.CostUSD = in.Cost.TotalCostUSD
+	return info, nil
 }
 
 // DecodeUsageWindows returns harness-reported usage windows (claude.ai

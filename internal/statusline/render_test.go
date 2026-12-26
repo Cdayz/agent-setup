@@ -61,3 +61,69 @@ func TestRenderEmptyUsageShowsHint(t *testing.T) {
 	require.Contains(t, line, "run agentctl quota refresh")
 	require.NotContains(t, line, "[")
 }
+
+func TestRenderWorkdirShortensHome(t *testing.T) {
+	info := harness.StatusInfo{Model: "GLM-5", Dir: "/Users/cdayz/Sources/agents-setup"}
+	line := statusline.Render(info, usage.Usage{}, statusline.Options{Width: 10, Now: renderNow, NoColor: true, Home: "/Users/cdayz"})
+	require.Contains(t, line, " | ~/Sources/agents-setup")
+}
+
+func TestRenderGitBranchAndDirty(t *testing.T) {
+	info := harness.StatusInfo{Model: "GLM-5", GitBranch: "master", GitDirty: 3}
+	line := statusline.Render(info, usage.Usage{}, statusline.Options{Width: 10, Now: renderNow, NoColor: true})
+	require.Contains(t, line, " | master ±3")
+}
+
+func TestRenderGitBranchClean(t *testing.T) {
+	info := harness.StatusInfo{Model: "GLM-5", GitBranch: "master"}
+	line := statusline.Render(info, usage.Usage{}, statusline.Options{Width: 10, Now: renderNow, NoColor: true})
+	require.Contains(t, line, " | master")
+	require.NotContains(t, line, "±")
+}
+
+func TestRenderContextAndCostSegments(t *testing.T) {
+	ctx := 42.0
+	cost := 0.153
+	info := harness.StatusInfo{Model: "GLM-5", ContextPercent: &ctx, CostUSD: &cost}
+	line := statusline.Render(info, usage.Usage{}, statusline.Options{Width: 10, Now: renderNow, NoColor: true, ShowCost: true})
+	require.Contains(t, line, "ctx [████░░░░░░] 42%")
+	require.NotContains(t, line, "ctx [████░░░░░░] 42% resets", "context window has no reset time")
+	require.Contains(t, line, "$0.15")
+}
+
+func TestRenderCostHiddenWithoutFlag(t *testing.T) {
+	cost := 0.153
+	info := harness.StatusInfo{Model: "GLM-5", CostUSD: &cost}
+	line := statusline.Render(info, usage.Usage{}, statusline.Options{Width: 10, Now: renderNow, NoColor: true})
+	require.NotContains(t, line, "$0.15")
+}
+
+func TestRenderSegmentOrder(t *testing.T) {
+	ctx := 42.0
+	info := harness.StatusInfo{
+		Model:          "GLM-5",
+		Effort:         "high",
+		Dir:            "/repo",
+		GitBranch:      "master",
+		GitDirty:       2,
+		ContextPercent: &ctx,
+	}
+	u := usage.Usage{Windows: []usage.Window{
+		{Label: "5h", UsedPercent: 40, ResetsAt: renderNow.Add(time.Hour)},
+		{Label: "week", UsedPercent: 10, ResetsAt: renderNow.Add(48 * time.Hour)},
+	}}
+	line := statusline.Render(info, u, statusline.Options{Width: 10, Now: renderNow, NoColor: true})
+
+	modelIdx := strings.Index(line, "GLM-5")
+	ctxIdx := strings.Index(line, "ctx ")
+	fiveHourIdx := strings.Index(line, "5h ")
+	weekIdx := strings.Index(line, "week ")
+	dirIdx := strings.Index(line, "/repo")
+	gitIdx := strings.Index(line, "master ±2")
+
+	require.Greater(t, ctxIdx, modelIdx)
+	require.Greater(t, fiveHourIdx, ctxIdx)
+	require.Greater(t, weekIdx, fiveHourIdx)
+	require.Greater(t, dirIdx, weekIdx)
+	require.Greater(t, gitIdx, dirIdx)
+}

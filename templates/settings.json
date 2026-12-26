@@ -122,6 +122,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/bin/agentctl guard secrets",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   },
   "statusLine": {

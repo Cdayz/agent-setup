@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -16,14 +17,17 @@ import (
 	"github.com/cdayz/agents-setup/internal/audit"
 	"github.com/cdayz/agents-setup/internal/config"
 	"github.com/cdayz/agents-setup/internal/harness/claudecode"
+	"github.com/cdayz/agents-setup/internal/install"
 	"github.com/cdayz/agents-setup/internal/logging"
 	"github.com/cdayz/agents-setup/internal/rules"
+	"github.com/cdayz/agents-setup/internal/secretscan"
 	"github.com/cdayz/agents-setup/internal/secretstore"
+	"github.com/cdayz/agents-setup/internal/translate"
 	"github.com/cdayz/agents-setup/internal/usage"
 	"github.com/cdayz/agents-setup/internal/usage/zai"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	log := logging.New(os.Stderr)
@@ -51,6 +55,10 @@ func newRootCmd(log zerolog.Logger) *cobra.Command {
 		newQuotaCmd(log),
 		newTokenCmd(log),
 		newRulesCmd(log),
+		newAuditCmd(log),
+		newGuardCmd(log),
+		newInstallCmd(log),
+		newDoctorCmd(log),
 	)
 	return root
 }
@@ -58,6 +66,8 @@ func newRootCmd(log zerolog.Logger) *cobra.Command {
 type depsOptions struct {
 	noColor bool
 	width   int
+	showCost bool
+	showGit  bool
 }
 
 func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
@@ -85,6 +95,11 @@ func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 		Now:      time.Now,
 		Width:    opts.width,
 		NoColor:  opts.noColor,
+		ShowCost: opts.showCost,
+		ShowGit:  opts.showGit,
+		Home:     userHome(),
+		GitInfo:  gitInfo,
+		LookPath: exec.LookPath,
 		Audit:    audit.Disabled(),
 	}
 
@@ -92,6 +107,15 @@ func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 		if path, err := audit.DefaultPath(); err == nil {
 			deps.Audit = audit.New(path)
 		}
+	}
+	if path, err := audit.DefaultPath(); err == nil {
+		deps.AuditPath = path
+	}
+	if _, err := exec.LookPath("gitleaks"); err == nil {
+		deps.SecretScan = app.RunGitleaks
+	} else {
+		log.Debug().Msg("gitleaks not installed — guard secrets uses the built-in basic scanner")
+		deps.SecretScan = builtinSecretScan
 	}
 
 	quotaCfg := config.Quota{}
@@ -121,11 +145,27 @@ func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 		}
 	}
 	token, trace := app.ResolveQuotaToken(quotaCfg, os.Getenv, timeout, app.RunTokenCommand, store)
+	deps.Token = token
+	deps.TokenTrace = trace
 	if log.Debug().Enabled() {
 		log.Debug().Strs("sources", trace).Msg("token resolution")
 	}
 	deps.Usage = zai.NewClient(quotaBaseURL(quotaCfg), token, timeout)
 	return deps, nil
+}
+
+// builtinSecretScan adapts the built-in basic scanner to the guard runner
+// signature.
+func builtinSecretScan(_ context.Context, content []byte) (string, bool, error) {
+	findings := secretscan.Scan(content)
+	if len(findings) == 0 {
+		return "", false, nil
+	}
+	var b strings.Builder
+	for _, f := range findings {
+		fmt.Fprintf(&b, "%s: line %d\n", f.Rule, f.Line)
+	}
+	return b.String(), true, nil
 }
 
 func quotaBaseURL(cfg config.Quota) string {
@@ -136,7 +176,7 @@ func quotaBaseURL(cfg config.Quota) string {
 		return v
 	}
 	if v := os.Getenv("ANTHROPIC_BASE_URL"); v != "" {
-		return v
+		return config.PlanBaseURL(v)
 	}
 	return "https://api.z.ai"
 }
@@ -144,11 +184,13 @@ func quotaBaseURL(cfg config.Quota) string {
 func newStatuslineCmd(log zerolog.Logger) *cobra.Command {
 	var noColor bool
 	var width int
+	var showCost bool
+	var noGit bool
 	cmd := &cobra.Command{
 		Use:   "statusline",
 		Short: "render status line (harness JSON on stdin)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			deps, err := buildDeps(log, depsOptions{noColor: noColor, width: width})
+			deps, err := buildDeps(log, depsOptions{noColor: noColor, width: width, showCost: showCost, showGit: !noGit})
 			if err != nil {
 				return err
 			}
@@ -157,7 +199,38 @@ func newStatuslineCmd(log zerolog.Logger) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&noColor, "no-color", os.Getenv("NO_COLOR") != "", "disable ANSI colors")
 	cmd.Flags().IntVar(&width, "width", 10, "usage bar width in characters")
+	cmd.Flags().BoolVar(&showCost, "cost", false, "show session cost segment")
+	cmd.Flags().BoolVar(&noGit, "no-git", false, "hide worktree dir, branch, and dirty count")
 	return cmd
+}
+
+func userHome() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
+// gitInfo reads branch and dirty-entry count with a single git status call.
+func gitInfo(dir string) (string, int, bool) {
+	out, err := exec.Command("git", "-C", dir, "--no-optional-locks", "status", "--porcelain", "-b").Output()
+	if err != nil {
+		return "", 0, false
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) == 0 || !strings.HasPrefix(lines[0], "## ") {
+		return "", 0, false
+	}
+	branch := strings.TrimPrefix(lines[0], "## ")
+	if i := strings.Index(branch, "..."); i >= 0 {
+		branch = branch[:i]
+	}
+	if i := strings.Index(branch, " ["); i >= 0 {
+		branch = branch[:i]
+	}
+	branch = strings.TrimPrefix(branch, "No commits yet on ")
+	return branch, len(lines) - 1, true
 }
 
 func newHookCmd(log zerolog.Logger) *cobra.Command {
@@ -178,6 +251,50 @@ func newHookCmd(log zerolog.Logger) *cobra.Command {
 	}
 	cmd.AddCommand(pre)
 	return cmd
+}
+
+func newInstallCmd(_ zerolog.Logger) *cobra.Command {
+	var force, dryRun bool
+	cmd := &cobra.Command{
+		Use:   "install [dir]",
+		Short: "scaffold .claude/settings.json with agentctl wiring into a repo",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			dir := "."
+			if len(args) == 1 {
+				dir = args[0]
+			}
+			paths, err := install.Run(install.Options{Dir: dir, Force: force, DryRun: dryRun})
+			if err != nil {
+				return err
+			}
+			for _, p := range paths {
+				if dryRun {
+					fmt.Fprintf(os.Stdout, "would write %s\n", p)
+				} else {
+					fmt.Fprintf(os.Stdout, "wrote %s\n", p)
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&force, "force", false, "overwrite settings not managed by agentctl")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would be written")
+	return cmd
+}
+
+func newDoctorCmd(_ zerolog.Logger) *cobra.Command {
+	return &cobra.Command{
+		Use:   "doctor",
+		Short: "check tools, config, and quota token availability",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(logging.New(os.Stderr), depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunDoctor(os.Stdout)
+		},
+	}
 }
 
 func newQuotaCmd(log zerolog.Logger) *cobra.Command {
@@ -297,11 +414,75 @@ func newTokenCmd(log zerolog.Logger) *cobra.Command {
 	return cmd
 }
 
+func newAuditCmd(log zerolog.Logger) *cobra.Command {
+	show := &cobra.Command{
+		Use:   "show",
+		Short: "print recent hook decisions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			limit, _ := cmd.Flags().GetInt("limit")
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunAuditShow(limit)
+		},
+	}
+	show.Flags().Int("limit", 20, "how many recent entries to print")
+
+	stats := &cobra.Command{
+		Use:   "stats",
+		Short: "count decisions per rule",
+		RunE: func(_ *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunAuditStats()
+		},
+	}
+	cmd := &cobra.Command{
+		Use:   "audit",
+		Short: "inspect the hook decision log",
+	}
+	cmd.AddCommand(show, stats)
+	return cmd
+}
+
+func newGuardCmd(log zerolog.Logger) *cobra.Command {
+	secrets := &cobra.Command{
+		Use:   "secrets",
+		Short: "scan the changed file for secrets (PostToolUse hook; gitleaks ≥ 8.18)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if _, err := exec.LookPath("gitleaks"); err != nil {
+				log.Warn().Msg("gitleaks not installed — using the built-in basic scanner (brew install gitleaks for full rulesets)")
+			}
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			if err := deps.RunSecretGuard(cmd.Context()); err != nil {
+				if errors.Is(err, app.ErrSecretsFound) {
+					log.Error().Msg(err.Error())
+					os.Exit(2)
+				}
+				return err
+			}
+			return nil
+		},
+	}
+	cmd := &cobra.Command{
+		Use:   "guard",
+		Short: "post-execution guards",
+	}
+	cmd.AddCommand(secrets)
+	return cmd
+}
+
 func newRulesCmd(log zerolog.Logger) *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "print effective rules",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			deps, err := buildDeps(log, depsOptions{})
 			if err != nil {
 				return err
@@ -316,9 +497,51 @@ func newRulesCmd(log zerolog.Logger) *cobra.Command {
 			return nil
 		},
 	}
-	return &cobra.Command{
+	test := &cobra.Command{
+		Use:   "test",
+		Short: "evaluate a synthetic tool call against the rules",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			tool, _ := cmd.Flags().GetString("tool")
+			command, _ := cmd.Flags().GetString("command")
+			file, _ := cmd.Flags().GetString("file")
+
+			cfg, cfgErr := config.Load(config.Paths())
+			if cfgErr != nil {
+				log.Warn().Err(cfgErr).Msg("config load failed; using defaults")
+			}
+			ruleSet, err := rules.Load(rules.Options{
+				IncludeDefaults: cfg.Defaults == nil || *cfg.Defaults,
+				Overrides:       cfg.Rules,
+			})
+			if err != nil {
+				return fmt.Errorf("load rules: %w", err)
+			}
+
+			command = strings.TrimSpace(command)
+			rule, matched := ruleSet.Evaluate(rules.Input{ToolName: tool, Command: command, FilePath: file})
+			if !matched {
+				fmt.Fprintln(os.Stdout, "no rule matched — allow")
+				return nil
+			}
+			fmt.Fprintf(os.Stdout, "%s (%s)\n%s\n", rule.ID, rule.Decision, rule.Reason)
+			if rule.TranslateTo != "" && rule.Decision == rules.DecisionDeny {
+				if rewritten, ok := translate.For(rule.TranslateTo, command); ok {
+					fmt.Fprintf(os.Stdout, "rewritten: %s\n", rewritten)
+				} else {
+					fmt.Fprintln(os.Stdout, "no automatic rewrite for this invocation")
+				}
+			}
+			return nil
+		},
+	}
+	test.Flags().String("tool", "Bash", "tool name")
+	test.Flags().String("command", "", "shell command to evaluate")
+	test.Flags().String("file", "", "file path to evaluate")
+
+	cmd := &cobra.Command{
 		Use:   "rules",
 		Short: "policy rule inspection",
-		RunE:  list.RunE,
 	}
+	cmd.AddCommand(list, test)
+	return cmd
 }

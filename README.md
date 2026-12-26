@@ -44,8 +44,24 @@ Wire it in `.claude/settings.json`:
 Output format (ANSI colored, thresholds green < 50 / yellow < 80 / red >= 80):
 
 ```
-GLM-5 (high) | 5h ████████░░ 42% resets 2h0m | week ██░░░░░░░░ 12% resets 6d0h
+GLM-5 (high) | ctx ██░░░░░░░░ 18% | 5h ████████░░ 42% resets 2h0m | week ██░░░░░░░░ 12% resets 6d0h | ~/Sources/repo | master ±3
 ```
+
+Segments: model (effort) | context window | usage windows | workdir | git branch ±dirty. Flags: `--cost` adds a session-cost segment, `--no-git` hides the workdir/git pair.
+
+## Commands
+
+| command | purpose |
+|---|---|
+| `agentctl statusline [--cost] [--no-git]` | render the status line |
+| `agentctl hook pretool-use` | PreToolUse policy hook |
+| `agentctl guard secrets` | PostToolUse secret guard (gitleaks stdin, built-in scanner as fallback) |
+| `agentctl quota refresh \| show` | subscription usage windows |
+| `agentctl token set \| get \| delete` | quota token in the OS keychain |
+| `agentctl rules list \| test` | print rules / evaluate a synthetic call |
+| `agentctl audit show \| stats` | inspect hook decisions |
+| `agentctl install [dir]` | scaffold `.claude/settings.json` into a repo (`--force`, `--dry-run`) |
+| `agentctl doctor` | check tools, config, and quota token |
 
 Usage source selection, in order:
 
@@ -56,7 +72,7 @@ Usage source selection, in order:
    |---|---|
    | `quota.base_url` in agentctl config | highest |
    | `AGENTCTL_BASE_URL` env | |
-   | `ANTHROPIC_BASE_URL` env | (what Claude Code itself uses for the z.ai endpoint) |
+   | `ANTHROPIC_BASE_URL` env | (what Claude Code itself uses; a trailing `/api/anthropic` protocol suffix is stripped automatically) |
    | fallback | `https://api.z.ai` |
 
    Token resolution — first non-empty wins; a configured source that fails or yields nothing falls through to the next:
