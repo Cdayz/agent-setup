@@ -139,7 +139,8 @@
   "statusLine": {
     "type": "command",
     "command": "~/.local/bin/agentctl statusline",
-    "padding": 0
+    "padding": 0,
+    "refreshInterval": 10
   },
   "sandbox": {
     "enabled": true,

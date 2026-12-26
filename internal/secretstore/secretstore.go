@@ -39,7 +39,7 @@ func New() (Store, error) {
 type runner func(ctx context.Context, name string, args []string, stdin []byte) ([]byte, error)
 
 func execRunner(ctx context.Context, name string, args []string, stdin []byte) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- name is a fixed binary chosen by New()
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}

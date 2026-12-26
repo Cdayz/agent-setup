@@ -19,7 +19,7 @@ type TokenCommandRunner func(ctx context.Context, command string, timeout time.D
 func RunTokenCommand(ctx context.Context, command string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "sh", "-c", command).Output()
+	out, err := exec.CommandContext(ctx, "sh", "-c", command).Output() // #nosec G204 -- token_command is operator config (apiKeyHelper pattern)
 	if err != nil {
 		return "", fmt.Errorf("token command: %w", err)
 	}

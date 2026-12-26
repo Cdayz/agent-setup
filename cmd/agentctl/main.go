@@ -214,7 +214,7 @@ func userHome() string {
 
 // gitInfo reads branch and dirty-entry count with a single git status call.
 func gitInfo(dir string) (string, int, bool) {
-	out, err := exec.Command("git", "-C", dir, "--no-optional-locks", "status", "--porcelain", "-b").Output()
+	out, err := exec.Command("git", "-C", dir, "--no-optional-locks", "status", "--porcelain", "-b").Output() // #nosec G204 -- fixed argv; dir is only a path argument
 	if err != nil {
 		return "", 0, false
 	}

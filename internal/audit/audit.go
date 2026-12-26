@@ -63,7 +63,7 @@ func (l *Logger) Record(e Entry) {
 // ReadAll returns every recorded entry in file order, skipping malformed
 // lines.
 func ReadAll(path string) ([]Entry, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is the operator-configured audit log
 	if err != nil {
 		return nil, err
 	}

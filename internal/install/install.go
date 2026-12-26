@@ -120,7 +120,8 @@ const settingsTemplate = `{
   "statusLine": {
     "type": "command",
     "command": "~/.local/bin/agentctl statusline",
-    "padding": 0
+    "padding": 0,
+    "refreshInterval": 10
   }
 }
 `
@@ -142,7 +143,7 @@ func Run(opts Options) ([]string, error) {
 	}
 	target := filepath.Join(dir, ".claude", "settings.json")
 
-	if raw, err := os.ReadFile(target); err == nil {
+	if raw, err := os.ReadFile(target); err == nil { // #nosec G304 -- target comes from the operator's command-line argument
 		if !strings.Contains(string(raw), hookCommand) && !opts.Force {
 			return nil, fmt.Errorf("%s: %w", target, ErrForeignSettings)
 		}
@@ -151,10 +152,10 @@ func Run(opts Options) ([]string, error) {
 	if opts.DryRun {
 		return []string{target}, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return nil, fmt.Errorf("create .claude dir: %w", err)
 	}
-	if err := os.WriteFile(target, []byte(settingsTemplate), 0o644); err != nil {
+	if err := os.WriteFile(target, []byte(settingsTemplate), 0o600); err != nil {
 		return nil, fmt.Errorf("write settings: %w", err)
 	}
 	return []string{target}, nil

@@ -135,7 +135,7 @@ func Load(paths []string) (File, error) {
 	var out File
 	index := map[string]int{}
 	for _, p := range paths {
-		raw, err := os.ReadFile(p)
+		raw, err := os.ReadFile(p) // #nosec G304 -- paths come from operator config locations
 		if err != nil {
 			continue
 		}
