@@ -150,6 +150,31 @@ Config files, earlier wins, rules override by `id`:
 
 See `templates/agentctl.json`: flip `prefer-rg` to `advise` (soft mode), disable `prefer-fd`, add custom regex rules, or set `"defaults": false` for a fully custom set. Test ad hoc:
 
+### Project rules
+
+A repository can ship its own policy: `agentctl.rules.json` in the project root (checked into the repo, schema: [`agentctl.rules.schema.json`](agentctl.rules.schema.json)):
+
+```json
+{
+  "rules": [
+    {
+      "id": "no-privilege-escalation",
+      "tools": ["Bash"],
+      "command_regex": "\\b(?:sudo|doas)\\b",
+      "command_not_regex": "\\bssh\\s+.*\\bnucbox\\b",
+      "decision": "deny",
+      "reason": "Privilege escalation is blocked. Tell the user which privileged command to run themselves."
+    }
+  ]
+}
+```
+
+- Format is the same `Rule` object the engine uses; the file is validated against `agentctl.rules.schema.json`
+- Merge is by `id`: a project rule whose id matches a default replaces it (carve-outs like a `command_not_regex` exception), new ids append to the end; project rules win over user-level rules
+- Resolution order (last wins): defaults → user config → `.claude/agentctl.json` → `$CLAUDE_PROJECT_DIR/agentctl.rules.json` → `AGENTCTL_RULES` env
+- Fault tolerance: a broken JSON or an invalid regex skips that file/rule with a warning — the hook never breaks a session over a bad rule
+- `agentctl rules list` shows the source of every rule (`default` / `project rules` / `user config`)
+
 ```sh
 echo '{"tool_name":"Bash","tool_input":{"command":"grep -rn x ."}}' | agentctl hook pretool-use
 ```

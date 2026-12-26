@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/cdayz/agents-setup/main/agentctl.rules.schema.json",
+  "title": "agentctl rules",
+  "type": "object",
+  "properties": {
+    "$schema": {"type": "string"},
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "unique rule id; an id matching a default rule replaces that default (carve-outs)"},
+          "tools": {"type": "array", "items": {"type": "string"}, "description": "tool names to match; empty matches any tool"},
+          "command_regex": {"type": "string", "description": "RE2 regex matched against the shell command"},
+          "command_not_regex": {"type": "string", "description": "RE2 regex; a match vetoed the rule"},
+          "file_regex": {"type": "string", "description": "RE2 regex matched against the file path for file tools"},
+          "decision": {"enum": ["deny", "advise"]},
+          "reason": {"type": "string", "description": "fed back to the model on deny, injected as context on advise"},
+          "translate_to": {"enum": ["rg", "fd", "uv"], "description": "deny with a known safe translation becomes allow-with-rewrite"},
+          "once": {"type": "boolean", "description": "advise only once per session"},
+          "disabled": {"type": "boolean"}
+        },
+        "required": ["id", "decision"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["rules"]
+}
