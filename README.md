@@ -69,7 +69,7 @@ Output format (ANSI colored, thresholds green < 50 / yellow < 80 / red >= 80; re
 GLM-5 (high) | ctx ██░░░░░░░░ 18% | 5h ████████░░ 42% 2h0m | week ██░░░░░░░░ 12% 6d0h | ~/Sources/repo | master ±3
 ```
 
-The line adapts to the terminal: Claude Code exports `COLUMNS` for statusline commands and refreshes it on every render, so the line always fits (4 columns are reserved for harness padding). A degradation ladder shrinks bars, drops optional segments (hint, cost, weekly window) and abbreviates the dir level by level — `~/S/p/agents-setup`, then `~/agents-setup`; on a truly narrow terminal every segment compresses to a 1-2 char identifier instead of vanishing — one-char window labels (`c`/`5`/`w`) with one-cell bars, `~a` for the dir, first letter of the branch. Flags: `--cost` adds a session-cost segment, `--no-git` hides the workdir/git pair.
+The line adapts to the terminal: Claude Code exports `COLUMNS` for statusline commands and refreshes it on every render, so the line always fits (4 columns are reserved for harness padding). The default layout is two rows (`--max-lines 1` collapses to one): the model and every progress bar stay on the first row and the bars widen to fill it, while dir, branch, and cost move to the second, centered. A degradation ladder shrinks bars, drops optional segments (hint, cost, weekly window) and abbreviates the dir level by level — `~/S/p/agents-setup`, then `~/agents-setup`; on a truly narrow terminal every segment compresses to a 1-2 char identifier instead of vanishing — one-char window labels (`c`/`5`/`w`) with bare percentages and no bars, `~a` for the dir (dot-folders keep their letter: `.c`), first letter of the branch. Flags: `--cost` adds a session-cost segment, `--no-git` hides the workdir/git pair.
 
 ## Commands
 
@@ -224,7 +224,7 @@ Claude Code matching notes that shaped this list:
 
 ## Sandbox
 
-The settings include a top-level `sandbox` block (it is **not** `permissions.sandbox`): enabled, with `autoAllowBashIfSandboxed` so sandboxed commands run without prompts, and write allowances for the Go module/build caches. If a tool needs another cache path, add it to `sandbox.filesystem.allowWrite` or set `enabled: false`. Common credential locations are hidden from sandboxed commands by Claude Code itself.
+The settings include a top-level `sandbox` block (it is **not** `permissions.sandbox`): enabled, with `autoAllowBashIfSandboxed` so sandboxed commands run without prompts. It allows writing to the Go module cache and tool caches (`~/go/pkg/mod`, `~/Library/Caches`, `~/.cache`), reading `~/go/bin` so go-installed tools like `staticcheck` run, and reaching the Go module proxy domains (`proxy.golang.org`, `sum.golang.org`). If a tool needs another cache path, add it to `sandbox.filesystem.allowWrite` or set `enabled: false`. Common credential locations are hidden from sandboxed commands by Claude Code itself.
 
 ## Security tooling
 
