@@ -3,6 +3,7 @@ package install
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,155 +16,8 @@ import (
 // only overwritten when it already routes hooks through agentctl.
 const hookCommand = "agentctl hook pretool-use"
 
-const settingsTemplate = `{
-  "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "permissions": {
-    "allow": [
-      "Read",
-      "Glob",
-      "Grep",
-      "LSP",
-      "Bash(rg:*)",
-      "Bash(fd:*)",
-      "Bash(ast-grep:*)",
-      "Bash(ast-index:*)",
-      "Bash(ls:*)",
-      "Bash(tree:*)",
-      "Bash(cat:*)",
-      "Bash(head:*)",
-      "Bash(tail:*)",
-      "Bash(wc:*)",
-      "Bash(jq:*)",
-      "Bash(git status)",
-      "Bash(git status:*)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)",
-      "Bash(git show:*)",
-      "Bash(git branch)",
-      "Bash(git rev-parse:*)",
-      "Bash(go build:*)",
-      "Bash(go vet:*)",
-      "Bash(go test:*)",
-      "Bash(go list:*)",
-      "Bash(gofmt:*)",
-      "Bash(staticcheck:*)",
-      "Bash(agentctl:*)",
-      "Bash(task:*)",
-      "Bash(make:*)",
-      "Bash(uv:*)",
-      "Bash(pre-commit run:*)",
-      "Bash(prek run:*)"
-    ],
-    "ask": [
-      "Bash(git push:*)",
-      "Bash(git reset:*)",
-      "Bash(git rebase:*)",
-      "Bash(gh pr create:*)",
-      "Bash(gh pr merge:*)",
-      "Bash(curl:*)",
-      "Bash(wget:*)",
-      "Bash(ssh:*)",
-      "Bash(rm:*)",
-      "Bash(mv:*)",
-      "Bash(go get:*)",
-      "Bash(go install:*)",
-      "Bash(go run:*)",
-      "Bash(npm:*)",
-      "Bash(docker:*)"
-    ],
-    "deny": [
-      "Read(.env)",
-      "Read(.env.*)",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Read(**/*.pem)",
-      "Read(**/*.key)",
-      "Read(~/.ssh/**)",
-      "Read(~/.aws/**)",
-      "Read(~/.config/gcloud/**)",
-      "Read(~/.gnupg/**)",
-      "Read(~/.config/sops/**)",
-      "Read(~/.kube/**)",
-      "Read(~/.claude/.credentials.json)",
-      "Bash(sudo:*)",
-      "Bash(sudo)",
-      "Bash(doas:*)",
-      "Bash(security *)",
-      "Bash(sudo security *)",
-      "Bash(git push --force:*)",
-      "Bash(git push -f:*)",
-      "Bash(chmod -R 777:*)"
-    ]
-  },
-  "sandbox": {
-    "enabled": true,
-    "autoAllowBashIfSandboxed": true,
-    "filesystem": {
-      "allowRead": [
-        "~/go/pkg/mod",
-        "~/Library/Caches/go-build",
-        "~/Library/Caches/uv",
-        "~/.local/share/uv",
-        "~/.cache/pre-commit",
-        "~/.cache/prek"
-      ],
-      "allowWrite": [
-        "~/go/pkg/mod",
-        "~/Library/Caches/go-build",
-        "~/.cache",
-        "~/Library/Caches/uv",
-        "~/.local/share/uv",
-        "~/.cache/pre-commit",
-        "~/.cache/prek"
-      ]
-    },
-    "network": {
-      "allowLocalBinding": true,
-      "allowAllUnixSockets": false,
-      "allowedDomains": [
-        "pypi.org",
-        "files.pythonhosted.org",
-        "astral.sh",
-        "github.com",
-        "codeload.github.com",
-        "objects.githubusercontent.com"
-      ]
-    }
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash|Grep|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.local/bin/agentctl hook pretool-use",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.local/bin/agentctl guard secrets",
-            "timeout": 30
-          }
-        ]
-      }
-    ]
-  },
-  "statusLine": {
-    "type": "command",
-    "command": "~/.local/bin/agentctl statusline",
-    "padding": 0,
-    "refreshInterval": 10
-  }
-}
-`
+//go:embed data/settings.template.json
+var settingsTemplate []byte
 
 var ErrForeignSettings = errors.New("existing .claude/settings.json is not managed by agentctl — pass --force to overwrite")
 
@@ -235,7 +89,7 @@ func rawOrEmpty(raw []byte, readErr error) []byte {
 // sections pulls the managed blocks out of the embedded template.
 func sections() (hooks, statusLine, permissions, sandbox json.RawMessage, err error) {
 	var doc map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(settingsTemplate), &doc); err != nil {
+	if err := json.Unmarshal(settingsTemplate, &doc); err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("embedded template: %w", err)
 	}
 	return doc["hooks"], doc["statusLine"], doc["permissions"], doc["sandbox"], nil
