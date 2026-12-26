@@ -87,7 +87,10 @@
         "~/.local/share/uv",
         "~/.cache/pre-commit",
         "~/.cache/prek",
-        "~/go/bin"
+        "~/go/bin",
+        "~/.config/gh",
+        "~/.ssh/known_hosts",
+        "~/Library/Application Support/rex/agent/**"
       ],
       "allowWrite": [
         "~/go/pkg/mod",
