@@ -36,7 +36,7 @@ Tool expectations: `rg`, `fd`, `ast-grep` (`ast-grep`/`sg`), `ast-index` — all
 - `~/.agents/memory/<project-slug>` — shared per-project memory: every `~/.claude/projects/<slug>/memory` on the machine is adopted (moved) into `~/.agents/memory` and replaced with a symlink, so all agents write one memory per project
 - `~/.agents/memory/MEMORY.md` — global memory index, seeded empty
 
-`home/memory/` is gitignored — memories are machine-local and private; skills and the constitution are the tracked, shared part.
+`home/memory/` is gitignored — memories are machine-local and private; skills and the constitution are the tracked, shared part. The install template ships a `SessionStart` hook running `agentctl setup --quiet`, so the wiring self-heals in every session and a newly created project's memory dir gets wired on its next session start.
 
 Existing harness content with no canonical copy is adopted automatically. A destination that already holds unrelated real content is skipped and reported — rerun with `--force` to replace it (old content moves to `*.agentctl-backup`). `--dry-run` prints the plan without changes. Wire a newly created project by running `agentctl setup` again.
 
@@ -152,6 +152,8 @@ Default rule set (`agentctl rules list` shows the effective set):
 | `env-file-write` | Write/Edit | advise, once | keep secrets out of env files |
 
 Decisions are appended to `~/.cache/agentctl/audit.jsonl` (JSONL; disable with `"audit": false`).
+
+A `SessionStart` entry in the template runs `agentctl setup --quiet`, re-enforcing the `~/.agents` wiring — skills, constitution, and per-project memory — at the start of every session. Hook merges replace only entries whose command mentions `agentctl`; foreign hooks (Rex, custom linters) survive untouched.
 
 ### Tuning
 

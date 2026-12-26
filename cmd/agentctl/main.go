@@ -309,7 +309,7 @@ func newInstallCmd(_ zerolog.Logger) *cobra.Command {
 }
 
 func newSetupCmd(_ zerolog.Logger) *cobra.Command {
-	var force, dryRun bool
+	var force, dryRun, quiet bool
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "converge ~/.agents wiring into ~/.claude (skills, constitution, shared memory)",
@@ -318,14 +318,17 @@ func newSetupCmd(_ zerolog.Logger) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, a := range actions {
-				fmt.Fprintln(os.Stdout, renderSetupAction(a, dryRun))
+			if !quiet {
+				for _, a := range actions {
+					fmt.Fprintln(os.Stdout, renderSetupAction(a, dryRun))
+				}
 			}
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "replace unmanaged destinations (old content moves to *.agentctl-backup)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan without touching anything")
+	cmd.Flags().BoolVar(&quiet, "quiet", false, "print nothing on success (for hooks)")
 	return cmd
 }
 

@@ -21,6 +21,7 @@ func TestRunCreatesSettings(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json"))
 	require.NoError(t, err)
 	require.Contains(t, string(raw), "agentctl hook pretool-use")
+	require.Contains(t, string(raw), "agentctl setup --quiet")
 	require.Contains(t, string(raw), "agentctl guard secrets")
 	require.Contains(t, string(raw), "agentctl statusline")
 	require.Contains(t, string(raw), `"sandbox"`, "fresh installs include the sandbox block")
@@ -179,6 +180,57 @@ func TestRunGlobalIsIdempotent(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(string(raw), `"Bash(rg:*)"`), "union must not duplicate entries")
+}
+
+func TestRunGlobalPreservesForeignHooksAndReplacesOwned(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	target := filepath.Join(home, ".claude", "settings.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o750))
+	require.NoError(t, os.WriteFile(target, []byte(`{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "~/.local/bin/agentctl hook pretool-use"}]},
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/bin/custom-lint"}]}
+    ],
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "rex attach --hook"}]}
+    ]
+  }
+}`), 0o600))
+
+	_, err := install.Run(install.Options{Global: true})
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(target)
+	require.NoError(t, err)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	hooks := doc["hooks"].(map[string]any)
+
+	start := hookCommands(hooks["SessionStart"].([]any))
+	require.Contains(t, start, "rex attach --hook", "foreign SessionStart hook survives")
+	require.Contains(t, start, "~/.local/bin/agentctl setup --quiet", "memory enforcement hook joins it")
+
+	pre := hookCommands(hooks["PreToolUse"].([]any))
+	require.Contains(t, pre, "/usr/bin/custom-lint", "foreign PreToolUse hook survives")
+	require.Equal(t, 2, len(pre), "agentctl-owned group is replaced, the foreign one kept")
+}
+
+func hookCommands(groups []any) []string {
+	var out []string
+	for _, group := range groups {
+		g, _ := group.(map[string]any)
+		hooks, _ := g["hooks"].([]any)
+		for _, h := range hooks {
+			hook, _ := h.(map[string]any)
+			if cmd, _ := hook["command"].(string); cmd != "" {
+				out = append(out, cmd)
+			}
+		}
+	}
+	return out
 }
 
 func TestRunGlobalFreshHomeWritesTemplate(t *testing.T) {

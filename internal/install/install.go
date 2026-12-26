@@ -136,7 +136,10 @@ func mergePreserving(raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
-	doc["hooks"] = hooks
+	doc["hooks"], err = mergeHooks(doc["hooks"], hooks)
+	if err != nil {
+		return nil, err
+	}
 	doc["statusLine"] = statusLine
 	doc["permissions"], err = unionPermissions(doc["permissions"], permissions)
 	if err != nil {
@@ -236,6 +239,73 @@ func mergeSandbox(existing, template json.RawMessage) (json.RawMessage, error) {
 	doc["network"] = netEncoded
 
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+// managedHookMarker marks hook entries owned by agentctl: any hook whose
+// command mentions agentctl is replaced on merge, everything else survives.
+const managedHookMarker = "agentctl"
+
+// mergeHooks replaces agentctl-owned hook entries with the template's set and
+// keeps foreign entries (other tools may own SessionStart hooks too).
+func mergeHooks(existing, template json.RawMessage) (json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	if len(existing) > 0 {
+		if err := json.Unmarshal(existing, &out); err != nil {
+			return nil, fmt.Errorf("existing hooks: %w", err)
+		}
+	}
+	var tmpl map[string]json.RawMessage
+	if err := json.Unmarshal(template, &tmpl); err != nil {
+		return nil, fmt.Errorf("template hooks: %w", err)
+	}
+	for event, wanted := range tmpl {
+		out[event] = mergeHookEvent(out[event], wanted)
+	}
+	return json.Marshal(out)
+}
+
+func mergeHookEvent(existing, wanted json.RawMessage) json.RawMessage {
+	var current []any
+	if len(existing) > 0 {
+		_ = json.Unmarshal(existing, &current)
+	}
+	var kept []any
+	for _, entry := range current {
+		group, ok := entry.(map[string]any)
+		if !ok {
+			kept = append(kept, entry)
+			continue
+		}
+		hooks, _ := group["hooks"].([]any)
+		foreign := foreignHooks(hooks)
+		if len(foreign) == 0 {
+			continue // agentctl-owned group - the template re-adds its own
+		}
+		group["hooks"] = foreign
+		kept = append(kept, group)
+	}
+	var additions []any
+	if len(wanted) > 0 {
+		_ = json.Unmarshal(wanted, &additions)
+	}
+	out, _ := json.Marshal(append(kept, additions...))
+	return out
+}
+
+func foreignHooks(hooks []any) []any {
+	var out []any
+	for _, h := range hooks {
+		hook, ok := h.(map[string]any)
+		if !ok {
+			out = append(out, h)
+			continue
+		}
+		if cmd, _ := hook["command"].(string); strings.Contains(cmd, managedHookMarker) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // jsonEqualBytes compares two JSON documents semantically (key order and
