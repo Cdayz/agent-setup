@@ -52,6 +52,43 @@ func TestFetchUsageSendsRawTokenAndParsesWindows(t *testing.T) {
 	require.Equal(t, time.UnixMilli(1798700000000), weekly.ResetsAt)
 }
 
+func TestFetchUsageParsesCreditLimitShape(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"code":200,"msg":"Operation successful","data":{"limits":[
+			{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":28000,"currentValue":443,"remaining":27556,"percentage":1,"nextResetTime":1798289539588},
+			{"type":"CREDIT_LIMIT","unit":6,"number":1,"usage":140000,"currentValue":25667,"remaining":114332,"percentage":8,"nextResetTime":1798700000000}
+		]}}`))
+	}))
+	defer srv.Close()
+
+	client := zai.NewClient(srv.URL, "tok", time.Second)
+	got, err := client.FetchUsage(context.Background())
+	require.NoError(t, err)
+	require.Len(t, got.Windows, 2)
+	require.Equal(t, "5h", got.Windows[0].Label)
+	require.InDelta(t, 1, got.Windows[0].UsedPercent, 1e-9)
+	require.Equal(t, time.UnixMilli(1798289539588), got.Windows[0].ResetsAt)
+	require.Equal(t, "week", got.Windows[1].Label)
+	require.InDelta(t, 8, got.Windows[1].UsedPercent, 1e-9)
+}
+
+func TestWindowPercentageComputedFromCreditsWhenMissing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"limits":[
+			{"type":"CREDIT_LIMIT","unit":3,"number":5,"usage":28000,"currentValue":7000,"nextResetTime":1798289539588},
+			{"type":"CREDIT_LIMIT","unit":6,"number":1,"percentage":4,"nextResetTime":1798700000000}
+		]}}`))
+	}))
+	defer srv.Close()
+
+	client := zai.NewClient(srv.URL, "tok", time.Second)
+	got, err := client.FetchUsage(context.Background())
+	require.NoError(t, err)
+	require.Len(t, got.Windows, 2)
+	require.InDelta(t, 25, got.Windows[0].UsedPercent, 1e-9, "percent computed from currentValue/usage")
+	require.InDelta(t, 4, got.Windows[1].UsedPercent, 1e-9)
+}
+
 func TestFetchUsageFallsBackToResetOrderWithoutUnitInfo(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":{"limits":[
@@ -96,4 +133,5 @@ func TestFetchUsageWithoutWindowsErrors(t *testing.T) {
 	client := zai.NewClient(srv.URL, "tok", time.Second)
 	_, err := client.FetchUsage(context.Background())
 	require.ErrorIs(t, err, usage.ErrNoData)
+	require.ErrorContains(t, err, "body", "the response body must be included for diagnosis")
 }

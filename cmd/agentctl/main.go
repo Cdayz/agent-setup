@@ -2,58 +2,57 @@ package main
 
 import (
 	"context"
-	"flag"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/spf13/cobra"
 
 	"github.com/cdayz/agents-setup/internal/app"
 	"github.com/cdayz/agents-setup/internal/audit"
 	"github.com/cdayz/agents-setup/internal/config"
 	"github.com/cdayz/agents-setup/internal/harness/claudecode"
+	"github.com/cdayz/agents-setup/internal/logging"
 	"github.com/cdayz/agents-setup/internal/rules"
+	"github.com/cdayz/agents-setup/internal/secretstore"
 	"github.com/cdayz/agents-setup/internal/usage"
 	"github.com/cdayz/agents-setup/internal/usage/zai"
 )
 
-const version = "0.1.0"
-
-const usageText = `agentctl — agent harness guardrails and status
-
-Usage:
-  agentctl statusline [-no-color] [-width N]      render status line (harness JSON on stdin)
-  agentctl hook pretool-use                       evaluate pre-tool-call policy (harness JSON on stdin)
-  agentctl quota refresh | show                   fetch / print subscription usage windows
-  agentctl rules list                             print effective rules
-`
+const version = "0.2.0"
 
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprint(os.Stderr, usageText)
-		os.Exit(2)
-	}
-	ctx := context.Background()
-	var err error
-	switch os.Args[1] {
-	case "statusline":
-		err = runStatusline(ctx, os.Args[2:])
-	case "hook":
-		err = runHook(ctx, os.Args[2:])
-	case "quota":
-		err = runQuota(ctx, os.Args[2:])
-	case "rules":
-		err = runRules(os.Args[2:])
-	case "version", "--version", "-v":
-		fmt.Println("agentctl " + version)
-	default:
-		fmt.Fprint(os.Stderr, usageText)
-		os.Exit(2)
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "agentctl:", err)
+	log := logging.New(os.Stderr)
+	root := newRootCmd(log)
+	if err := root.ExecuteContext(context.Background()); err != nil {
+		log.Error().Err(err).Msg("agentctl failed")
 		os.Exit(1)
 	}
+}
+
+func newRootCmd(log zerolog.Logger) *cobra.Command {
+	root := &cobra.Command{
+		Use:           "agentctl",
+		Short:         "agent harness guardrails, status line, and subscription usage",
+		Version:       version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+	root.AddCommand(
+		newStatuslineCmd(log),
+		newHookCmd(log),
+		newQuotaCmd(log),
+		newTokenCmd(log),
+		newRulesCmd(log),
+	)
+	return root
 }
 
 type depsOptions struct {
@@ -61,10 +60,10 @@ type depsOptions struct {
 	width   int
 }
 
-func buildDeps(opts depsOptions) (app.Deps, error) {
+func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 	cfg, cfgErr := config.Load(config.Paths())
 	if cfgErr != nil {
-		fmt.Fprintln(os.Stderr, "agentctl: config:", cfgErr)
+		log.Warn().Err(cfgErr).Msg("config load failed; using defaults")
 	}
 
 	ruleSet, err := rules.Load(rules.Options{
@@ -78,7 +77,7 @@ func buildDeps(opts depsOptions) (app.Deps, error) {
 	deps := app.Deps{
 		Stdin:    os.Stdin,
 		Stdout:   os.Stdout,
-		Stderr:   os.Stderr,
+		Log:      log,
 		PreTool:  claudecode.PreTool{},
 		Status:   claudecode.Status{},
 		Rules:    ruleSet,
@@ -111,7 +110,20 @@ func buildDeps(opts depsOptions) (app.Deps, error) {
 	if quotaCfg.TimeoutMs > 0 {
 		timeout = time.Duration(quotaCfg.TimeoutMs) * time.Millisecond
 	}
-	token := app.ResolveQuotaToken(quotaCfg, os.Getenv, timeout, app.RunTokenCommand)
+
+	var store secretstore.Store
+	if quotaCfg.TokenKeychain {
+		s, err := secretstore.New()
+		if err != nil {
+			log.Warn().Err(err).Msg("keychain unavailable")
+		} else {
+			store = s
+		}
+	}
+	token, trace := app.ResolveQuotaToken(quotaCfg, os.Getenv, timeout, app.RunTokenCommand, store)
+	if log.Debug().Enabled() {
+		log.Debug().Strs("sources", trace).Msg("token resolution")
+	}
 	deps.Usage = zai.NewClient(quotaBaseURL(quotaCfg), token, timeout)
 	return deps, nil
 }
@@ -129,63 +141,184 @@ func quotaBaseURL(cfg config.Quota) string {
 	return "https://api.z.ai"
 }
 
-func runStatusline(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("statusline", flag.ContinueOnError)
-	noColor := fs.Bool("no-color", os.Getenv("NO_COLOR") != "", "disable ANSI colors")
-	width := fs.Int("width", 10, "usage bar width in characters")
-	if err := fs.Parse(args); err != nil {
-		return err
+func newStatuslineCmd(log zerolog.Logger) *cobra.Command {
+	var noColor bool
+	var width int
+	cmd := &cobra.Command{
+		Use:   "statusline",
+		Short: "render status line (harness JSON on stdin)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{noColor: noColor, width: width})
+			if err != nil {
+				return err
+			}
+			return deps.RunStatusline(cmd.Context())
+		},
 	}
-	deps, err := buildDeps(depsOptions{noColor: *noColor, width: *width})
-	if err != nil {
-		return err
-	}
-	return deps.RunStatusline(ctx)
+	cmd.Flags().BoolVar(&noColor, "no-color", os.Getenv("NO_COLOR") != "", "disable ANSI colors")
+	cmd.Flags().IntVar(&width, "width", 10, "usage bar width in characters")
+	return cmd
 }
 
-func runHook(ctx context.Context, args []string) error {
-	if len(args) != 1 || args[0] != "pretool-use" {
-		return fmt.Errorf("usage: agentctl hook pretool-use")
+func newHookCmd(log zerolog.Logger) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "hook",
+		Short: "harness hook entrypoints",
 	}
-	deps, err := buildDeps(depsOptions{})
-	if err != nil {
-		return err
+	pre := &cobra.Command{
+		Use:   "pretool-use",
+		Short: "evaluate pre-tool-call policy (harness JSON on stdin)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunPreToolHook(cmd.Context())
+		},
 	}
-	return deps.RunPreToolHook(ctx)
+	cmd.AddCommand(pre)
+	return cmd
 }
 
-func runQuota(ctx context.Context, args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: agentctl quota refresh|show")
+func newQuotaCmd(log zerolog.Logger) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "quota",
+		Short: "subscription usage windows",
 	}
-	deps, err := buildDeps(depsOptions{})
-	if err != nil {
-		return err
+	refresh := &cobra.Command{
+		Use:   "refresh",
+		Short: "fetch usage and update the cache",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunQuotaRefresh(cmd.Context())
+		},
 	}
-	switch args[0] {
-	case "refresh":
-		return deps.RunQuotaRefresh(ctx)
-	case "show":
-		return deps.RunQuotaShow()
-	default:
-		return fmt.Errorf("usage: agentctl quota refresh|show")
+	show := &cobra.Command{
+		Use:   "show",
+		Short: "print cached usage windows",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunQuotaShow()
+		},
 	}
+	cmd.AddCommand(refresh, show)
+	return cmd
 }
 
-func runRules(args []string) error {
-	if len(args) != 1 || args[0] != "list" {
-		return fmt.Errorf("usage: agentctl rules list")
+func newTokenCmd(log zerolog.Logger) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "token",
+		Short: "quota token in the OS keychain",
 	}
-	deps, err := buildDeps(depsOptions{})
-	if err != nil {
-		return err
-	}
-	for _, r := range deps.Rules.Rules() {
-		tools := strings.Join(r.Tools, ",")
-		if tools == "" {
-			tools = "any"
+	load := func() (config.Quota, secretstore.Store, error) {
+		file, err := config.Load(config.Paths())
+		if err != nil {
+			log.Warn().Err(err).Msg("config load failed; using defaults")
 		}
-		fmt.Fprintf(os.Stdout, "%s (%s) %s\n  %s\n", r.ID, r.Decision, tools, r.Reason)
+		quota := config.Quota{}
+		if file.Quota != nil {
+			quota = *file.Quota
+		}
+		store, err := secretstore.New()
+		if err != nil {
+			return config.Quota{}, nil, err
+		}
+		return quota, store, nil
 	}
-	return nil
+
+	set := &cobra.Command{
+		Use:   "set",
+		Short: "read the token from stdin and store it",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+			if err != nil {
+				return fmt.Errorf("read stdin: %w", err)
+			}
+			token := strings.TrimSpace(string(raw))
+			if token == "" {
+				return errors.New("empty token on stdin — pipe it, e.g. pbpaste | agentctl token set")
+			}
+			quota, store, err := load()
+			if err != nil {
+				return err
+			}
+			ref := app.KeychainRef(quota)
+			if err := store.Set(cmd.Context(), ref, token); err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stdout, "token stored (%s/%s)\n", ref.Service, ref.Account)
+			path, err := config.EnsureTokenKeychain(config.UserPaths())
+			if err != nil {
+				log.Warn().Err(err).Msg("could not enable token_keychain in config")
+				return nil
+			}
+			fmt.Fprintf(os.Stdout, "token_keychain enabled in %s\n", path)
+			return nil
+		},
+	}
+	get := &cobra.Command{
+		Use:   "get",
+		Short: "print the stored token",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			quota, store, err := load()
+			if err != nil {
+				return err
+			}
+			token, err := store.Get(cmd.Context(), app.KeychainRef(quota))
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(os.Stdout, token)
+			return nil
+		},
+	}
+	del := &cobra.Command{
+		Use:   "delete",
+		Short: "remove the stored token",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			quota, store, err := load()
+			if err != nil {
+				return err
+			}
+			if err := store.Delete(cmd.Context(), app.KeychainRef(quota)); err != nil {
+				return err
+			}
+			fmt.Fprintln(os.Stdout, "token deleted")
+			return nil
+		},
+	}
+	cmd.AddCommand(set, get, del)
+	return cmd
+}
+
+func newRulesCmd(log zerolog.Logger) *cobra.Command {
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "print effective rules",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			for _, r := range deps.Rules.Rules() {
+				tools := strings.Join(r.Tools, ",")
+				if tools == "" {
+					tools = "any"
+				}
+				fmt.Fprintf(os.Stdout, "%s (%s) %s\n  %s\n", r.ID, r.Decision, tools, r.Reason)
+			}
+			return nil
+		},
+	}
+	return &cobra.Command{
+		Use:   "rules",
+		Short: "policy rule inspection",
+		RunE:  list.RunE,
+	}
 }

@@ -4,6 +4,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,11 +13,14 @@ import (
 )
 
 type Quota struct {
-	BaseURL      string `json:"base_url,omitempty"`
-	TokenFile    string `json:"token_file,omitempty"`
-	TokenCommand string `json:"token_command,omitempty"`
-	CachePath    string `json:"cache_path,omitempty"`
-	TimeoutMs    int    `json:"timeout_ms,omitempty"`
+	BaseURL         string `json:"base_url,omitempty"`
+	TokenFile       string `json:"token_file,omitempty"`
+	TokenCommand    string `json:"token_command,omitempty"`
+	TokenKeychain   bool   `json:"token_keychain,omitempty"`
+	KeychainService string `json:"keychain_service,omitempty"`
+	KeychainAccount string `json:"keychain_account,omitempty"`
+	CachePath       string `json:"cache_path,omitempty"`
+	TimeoutMs       int    `json:"timeout_ms,omitempty"`
 }
 
 type File struct {
@@ -35,10 +39,85 @@ func Paths() []string {
 		paths = append(paths, filepath.Join(projectDir, ".claude", "agentctl.json"))
 	}
 	paths = append(paths, filepath.Join(".claude", "agentctl.json"))
+	paths = append(paths, UserPaths()...)
+	return paths
+}
+
+// UserPaths lists user-level config locations in priority order: explicit
+// XDG_CONFIG_HOME wins, then os.UserConfigDir (~/Library/Application Support
+// on macOS), then the ~/.config default.
+func UserPaths() []string {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+		return []string{filepath.Join(xdg, "agentctl", "config.json")}
+	}
+	var paths []string
 	if userDir, err := os.UserConfigDir(); err == nil {
 		paths = append(paths, filepath.Join(userDir, "agentctl", "config.json"))
 	}
+	if home, err := os.UserHomeDir(); err == nil {
+		xdg := filepath.Join(home, ".config", "agentctl", "config.json")
+		if userDir, err := os.UserConfigDir(); err != nil || filepath.Dir(xdg) != userDir {
+			paths = append(paths, xdg)
+		}
+	}
 	return paths
+}
+
+// EnsureTokenKeychain flips quota.token_keychain to true in the first
+// existing user config, creating the last candidate otherwise. Unknown
+// fields in the file are preserved.
+func EnsureTokenKeychain(candidates []string) (string, error) {
+	target := ""
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			target = p
+			break
+		}
+	}
+	if target == "" {
+		if len(candidates) == 0 {
+			return "", errors.New("no user config location available")
+		}
+		target = candidates[len(candidates)-1]
+	}
+
+	var doc map[string]json.RawMessage
+	if raw, err := os.ReadFile(target); err == nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			return "", fmt.Errorf("%s: %w", target, err)
+		}
+	}
+	if doc == nil {
+		doc = map[string]json.RawMessage{}
+	}
+
+	var quota map[string]json.RawMessage
+	if q, ok := doc["quota"]; ok {
+		if err := json.Unmarshal(q, &quota); err != nil {
+			return "", fmt.Errorf("%s: quota: %w", target, err)
+		}
+	}
+	if quota == nil {
+		quota = map[string]json.RawMessage{}
+	}
+	quota["token_keychain"] = json.RawMessage("true")
+	qraw, err := json.Marshal(quota)
+	if err != nil {
+		return "", fmt.Errorf("encode quota: %w", err)
+	}
+	doc["quota"] = qraw
+
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode config: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return "", fmt.Errorf("create config dir: %w", err)
+	}
+	if err := os.WriteFile(target, append(out, '\n'), 0o600); err != nil {
+		return "", fmt.Errorf("write config: %w", err)
+	}
+	return target, nil
 }
 
 func Load(paths []string) (File, error) {

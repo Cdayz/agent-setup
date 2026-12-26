@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 
 	"github.com/cdayz/agents-setup/internal/app"
@@ -26,15 +27,15 @@ func (f fixedUsage) FetchUsage(context.Context) (usage.Usage, error) {
 	return f.u, f.err
 }
 
-func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *bytes.Buffer, *bytes.Buffer) {
+func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *bytes.Buffer) {
 	t.Helper()
 	ruleSet, err := rules.Load(rules.Options{IncludeDefaults: true, DisableOnce: true})
 	require.NoError(t, err)
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
 	return app.Deps{
 		Stdin:    strings.NewReader(stdin),
 		Stdout:   &stdout,
-		Stderr:   &stderr,
+		Log:      zerolog.Nop(),
 		PreTool:  claudecode.PreTool{},
 		Status:   claudecode.Status{},
 		Rules:    ruleSet,
@@ -44,28 +45,26 @@ func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *b
 		Audit:    audit.Disabled(),
 		Now:      func() time.Time { return time.UnixMilli(1798500000000) },
 		Width:    10,
-		NoColor:  true,
-	}, &stdout, &stderr
+	}, &stdout
 }
 
 func TestRunPreToolHookDeniesGrepWithHint(t *testing.T) {
-	deps, stdout, _ := testDeps(t, `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"grep -n foo ."}}`, fixedUsage{})
+	deps, stdout := testDeps(t, `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"grep -n foo ."}}`, fixedUsage{})
 	require.NoError(t, deps.RunPreToolHook(context.Background()))
 	require.Contains(t, stdout.String(), `"permissionDecision":"deny"`)
 	require.Contains(t, stdout.String(), "use `rg`")
 }
 
 func TestRunPreToolHookAllowsUnmatchedCall(t *testing.T) {
-	deps, stdout, _ := testDeps(t, `{"tool_name":"Bash","tool_input":{"command":"rg -n foo ."}}`, fixedUsage{})
+	deps, stdout := testDeps(t, `{"tool_name":"Bash","tool_input":{"command":"rg -n foo ."}}`, fixedUsage{})
 	require.NoError(t, deps.RunPreToolHook(context.Background()))
 	require.Contains(t, stdout.String(), `"permissionDecision":"allow"`)
 }
 
 func TestRunPreToolHookFailsOpenOnGarbageInput(t *testing.T) {
-	deps, stdout, stderr := testDeps(t, `{broken`, fixedUsage{})
+	deps, stdout := testDeps(t, `{broken`, fixedUsage{})
 	require.NoError(t, deps.RunPreToolHook(context.Background()))
 	require.Contains(t, stdout.String(), `"permissionDecision":"allow"`)
-	require.NotEmpty(t, stderr.String())
 }
 
 func TestRunStatuslineRendersModelAndUsage(t *testing.T) {
@@ -73,21 +72,21 @@ func TestRunStatuslineRendersModelAndUsage(t *testing.T) {
 		{Label: "5h", UsedPercent: 41.6, ResetsAt: time.UnixMilli(1798500000000).Add(2 * time.Hour)},
 		{Label: "week", UsedPercent: 12, ResetsAt: time.UnixMilli(1798500000000).Add(6 * 24 * time.Hour)},
 	}}}
-	deps, stdout, _ := testDeps(t, `{"model":{"display_name":"GLM-5"}}`, provider)
+	deps, stdout := testDeps(t, `{"model":{"display_name":"GLM-5"}}`, provider)
 	require.NoError(t, deps.RunStatusline(context.Background()))
 	require.Contains(t, stdout.String(), "GLM-5 | 5h")
 	require.Contains(t, stdout.String(), "42% resets 2h0m")
 }
 
 func TestRunStatuslineSurvivesProviderFailure(t *testing.T) {
-	deps, stdout, _ := testDeps(t, `{"model":{"display_name":"GLM-5"}}`, fixedUsage{err: context.DeadlineExceeded})
+	deps, stdout := testDeps(t, `{"model":{"display_name":"GLM-5"}}`, fixedUsage{err: context.DeadlineExceeded})
 	require.NoError(t, deps.RunStatusline(context.Background()))
 	require.Contains(t, stdout.String(), "GLM-5")
 	require.Contains(t, stdout.String(), "agentctl quota refresh")
 }
 
 func TestRunStatuslineReportsMissingToken(t *testing.T) {
-	deps, stdout, _ := testDeps(t, `{}`, fixedUsage{err: usage.ErrNoToken})
+	deps, stdout := testDeps(t, `{}`, fixedUsage{err: usage.ErrNoToken})
 	require.NoError(t, deps.RunStatusline(context.Background()))
 	require.Contains(t, stdout.String(), "no token")
 }
@@ -96,7 +95,7 @@ func TestRunQuotaRefreshWritesCacheAndPrintsWindows(t *testing.T) {
 	provider := fixedUsage{u: usage.Usage{Windows: []usage.Window{
 		{Label: "5h", UsedPercent: 41.6, ResetsAt: time.UnixMilli(1798500000000)},
 	}}}
-	deps, stdout, _ := testDeps(t, "", provider)
+	deps, stdout := testDeps(t, "", provider)
 	require.NoError(t, deps.RunQuotaRefresh(context.Background()))
 	require.Contains(t, stdout.String(), "5h\t41.6%")
 
@@ -106,6 +105,6 @@ func TestRunQuotaRefreshWritesCacheAndPrintsWindows(t *testing.T) {
 }
 
 func TestRunQuotaShowWithoutCacheErrors(t *testing.T) {
-	deps, _, _ := testDeps(t, "", fixedUsage{})
+	deps, _ := testDeps(t, "", fixedUsage{})
 	require.ErrorContains(t, deps.RunQuotaShow(), "agentctl quota refresh")
 }

@@ -18,15 +18,19 @@ Go tooling for agent harnesses. Single binary `agentctl`: statusline, pre-tool-c
 
 - `internal/harness` — neutral contracts (`PreToolAdapter`, `StatusAdapter`); `internal/harness/claudecode` — wire adapter
 - `internal/usage` — `Provider` contract + cache; `internal/usage/zai` — z.ai coding-plan provider
+- `internal/secretstore` — OS keychain interface (macOS `security`, Linux `secret-tool`); backs `agentctl token` and `quota.token_keychain`
+- `internal/logging` — zerolog console logger (`AGENTCTL_LOG=debug`); CLI is cobra with auto-registered `completion`
 - `internal/rules` — policy engine + default rule set
 - `internal/app` — composition; `cmd/agentctl` — thin CLI
 
 ## Config
 
-Rules merge order (earlier wins, rules override by id): `$AGENTCTL_CONFIG` → `$CLAUDE_PROJECT_DIR/.claude/agentctl.json` → `./.claude/agentctl.json` → `~/.config/agentctl/config.json`. Audit log: `~/.cache/agentctl/audit.jsonl`. Usage cache: `~/.cache/agentctl/usage.json` (TTL 60 s).
+Rules merge order (earlier wins, rules override by id): `$AGENTCTL_CONFIG` → `$CLAUDE_PROJECT_DIR/.claude/agentctl.json` → `./.claude/agentctl.json` → user-level `~/.config/agentctl/config.json` and `~/Library/Application Support/agentctl/config.json` (both checked). Audit log: `~/.cache/agentctl/audit.jsonl`. Usage cache: `~/.cache/agentctl/usage.json` (TTL 60 s).
 
 ## Conventions
 
 - Follow the `go-style` skill for all Go code; tests use testify.
 - Core packages must not import harness wire formats or provider implementations.
 - Tasks live in `Taskfile.yml` (go-task), not a Makefile.
+- Logging goes through zerolog (`internal/logging`), never `fmt` to stderr; `fmt` stays only for stdout data output.
+- CLI commands are cobra commands in `cmd/agentctl/main.go`; completions come from cobra automatically.

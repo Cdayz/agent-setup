@@ -8,6 +8,8 @@ import (
 	"io"
 	"time"
 
+	"github.com/rs/zerolog"
+
 	"github.com/cdayz/agents-setup/internal/audit"
 	"github.com/cdayz/agents-setup/internal/harness"
 	"github.com/cdayz/agents-setup/internal/rules"
@@ -21,7 +23,8 @@ const stdinLimitBytes = 1 << 20
 type Deps struct {
 	Stdin  io.Reader
 	Stdout io.Writer
-	Stderr io.Writer
+
+	Log zerolog.Logger
 
 	PreTool harness.PreToolAdapter
 	Status  harness.StatusAdapter
@@ -64,7 +67,7 @@ func (d Deps) RunPreToolHook(ctx context.Context) error {
 	call, err := d.PreTool.DecodePreToolCall(raw)
 	if err != nil {
 		// Fail open: a broken payload must not wedge the agent.
-		fmt.Fprintln(d.Stderr, "agentctl:", err)
+		d.Log.Warn().Err(err).Msg("hook input decode failed; allowing")
 		d.emit(d.PreTool.EncodePreToolDecision(harness.Decision{Kind: harness.DecisionAllow}))
 		return nil
 	}
@@ -138,7 +141,7 @@ func (d Deps) now() func() time.Time {
 func statuslineEmptyHint(err error, u usage.Usage) string {
 	switch {
 	case errors.Is(err, usage.ErrNoToken):
-		return "usage: no token (quota.token_file, quota.token_command, or ANTHROPIC_AUTH_TOKEN)"
+		return "no token — set quota.token_keychain/token_command/token_file, or run: agentctl token set"
 	case err != nil:
 		return "usage unavailable — run: agentctl quota refresh"
 	case len(u.Windows) == 0:

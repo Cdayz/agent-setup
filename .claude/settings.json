@@ -54,11 +54,7 @@
       "Bash(ast-index refs:*)",
       "Bash(ast-index outline:*)",
       "Bash(agentctl:*)",
-      "Bash(make build)",
-      "Bash(make test)",
-      "Bash(make vet)",
-      "Bash(make fmt)",
-      "Bash(make lint)"
+      "Bash(task:*)"
     ],
     "ask": [
       "Bash(git push:*)",

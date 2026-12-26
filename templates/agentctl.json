@@ -22,7 +22,7 @@
   ],
   "quota": {
     "base_url": "https://api.z.ai",
-    "token_command": "~/.claude/api-key-helper.sh",
+    "token_keychain": true,
     "timeout_ms": 5000
   }
 }

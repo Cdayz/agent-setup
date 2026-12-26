@@ -27,11 +27,13 @@ const (
 )
 
 type limit struct {
-	Kind        string  `json:"type"`
-	Percentage  float64 `json:"percentage"`
-	NextResetMs int64   `json:"nextResetTime"`
-	Unit        int     `json:"unit"`
-	Number      int     `json:"number"`
+	Kind         string  `json:"type"`
+	Percentage   float64 `json:"percentage"`
+	NextResetMs  int64   `json:"nextResetTime"`
+	Unit         int     `json:"unit"`
+	Number       int     `json:"number"`
+	Usage        float64 `json:"usage"`
+	CurrentValue float64 `json:"currentValue"`
 }
 
 type response struct {
@@ -84,17 +86,28 @@ func (c *Client) FetchUsage(ctx context.Context) (usage.Usage, error) {
 	}
 	var parsed response
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return usage.Usage{}, fmt.Errorf("parse usage response: %w", err)
+		return usage.Usage{}, fmt.Errorf("parse usage response: %w: body: %.300s", err, bodySnippet(body))
 	}
-	return toUsage(parsed.Data.Limits)
+	windows, err := toUsage(parsed.Data.Limits)
+	if err != nil {
+		return usage.Usage{}, fmt.Errorf("%w: body: %.300s", err, bodySnippet(body))
+	}
+	return windows, nil
+}
+
+func bodySnippet(body []byte) string {
+	return strings.TrimSpace(string(body))
 }
 
 func toUsage(limits []limit) (usage.Usage, error) {
 	var tokens []limit
 	for _, l := range limits {
-		if l.Kind == "TOKENS_LIMIT" {
-			tokens = append(tokens, l)
+		// Older z.ai responses used TOKENS_LIMIT; the current one uses
+		// CREDIT_LIMIT with the same unit/number window encoding.
+		if l.Kind != "TOKENS_LIMIT" && l.Kind != "CREDIT_LIMIT" {
+			continue
 		}
+		tokens = append(tokens, l)
 	}
 
 	var fiveHour, weekly *limit
@@ -126,9 +139,13 @@ func toUsage(limits []limit) (usage.Usage, error) {
 }
 
 func toWindow(label string, l limit) usage.Window {
+	percent := l.Percentage
+	if percent == 0 && l.Usage > 0 {
+		percent = l.CurrentValue / l.Usage * 100
+	}
 	return usage.Window{
 		Label:       label,
-		UsedPercent: l.Percentage,
+		UsedPercent: percent,
 		ResetsAt:    time.UnixMilli(l.NextResetMs),
 	}
 }
