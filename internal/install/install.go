@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,31 +125,63 @@ func mergeOrKeep(raw []byte) ([]byte, error) {
 	return merged, nil
 }
 
-// mergePreserving rewrites only the managed blocks (hooks, statusLine) and
-// unions permissions plus sandbox caches/network domains; every other
-// top-level key survives untouched.
+// mergeMode is how a template section claims an existing block.
+type mergeMode int
+
+const (
+	// mergeDeep unions arrays and adopts missing keys; existing scalars win.
+	// Shape-agnostic: new keys of any harness settings flow through.
+	mergeDeep mergeMode = iota
+	// mergeReplace makes the template's block the whole value.
+	mergeReplace
+	// mergeManaged replaces agentctl-owned entries, keeps foreign ones.
+	mergeManaged
+)
+
+// managedSections is the merge policy for the template's top-level blocks:
+// semantics live here, everything below the sections merges generically.
+var managedSections = []struct {
+	name string
+	mode mergeMode
+}{
+	{"hooks", mergeManaged},
+	{"statusLine", mergeReplace},
+	{"permissions", mergeDeep},
+	{"sandbox", mergeDeep},
+}
+
+// mergePreserving merges the managed blocks into raw and keeps every other
+// top-level key untouched.
 func mergePreserving(raw []byte) ([]byte, error) {
 	hooks, statusLine, permissions, sandbox, err := sections()
 	if err != nil {
 		return nil, err
 	}
+	template := map[string]json.RawMessage{
+		"hooks":       hooks,
+		"statusLine":  statusLine,
+		"permissions": permissions,
+		"sandbox":     sandbox,
+	}
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
-	doc["hooks"], err = mergeHooks(doc["hooks"], hooks)
-	if err != nil {
-		return nil, err
-	}
-	doc["statusLine"] = statusLine
-	doc["permissions"], err = unionPermissions(doc["permissions"], permissions)
-	if err != nil {
-		return nil, err
-	}
-	if merged, err := mergeSandbox(doc["sandbox"], sandbox); err != nil {
-		return nil, err
-	} else if merged != nil {
-		doc["sandbox"] = merged
+	for _, section := range managedSections {
+		if len(doc[section.name]) == 0 && len(template[section.name]) == 0 {
+			continue // neither side declares the section
+		}
+		merged, err := mergeSectionValues(doc[section.name], template[section.name], section.mode)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", section.name, err)
+		}
+		if merged != nil {
+			encoded, err := json.Marshal(merged)
+			if err != nil {
+				return nil, err
+			}
+			doc[section.name] = encoded
+		}
 	}
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -157,88 +190,95 @@ func mergePreserving(raw []byte) ([]byte, error) {
 	return append(out, '\n'), nil
 }
 
-// mergeSandbox unions the cache and network-domain arrays from the template
-// into an existing sandbox block. An absent block becomes the template.
-func mergeSandbox(existing, template json.RawMessage) (json.RawMessage, error) {
+// decodeJSON parses a non-empty document into generic values.
+func decodeJSON(raw json.RawMessage) (any, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+// mergeSectionValues applies a section's merge mode to one block; the caller
+// guarantees at least one side is non-empty.
+func mergeSectionValues(existing, template json.RawMessage, mode mergeMode) (any, error) {
 	if len(template) == 0 {
-		return existing, nil
+		return decodeJSON(existing)
+	}
+	tmplValue, err := decodeJSON(template)
+	if err != nil {
+		return nil, fmt.Errorf("template: %w", err)
+	}
+	if mode == mergeReplace {
+		return tmplValue, nil
+	}
+	if mode == mergeManaged {
+		return mergeHooks(existing, template)
 	}
 	if len(existing) == 0 {
-		return template, nil
+		return tmplValue, nil
 	}
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(existing, &doc); err != nil {
-		return nil, fmt.Errorf("existing sandbox: %w", err)
-	}
-	var tmpl map[string]json.RawMessage
-	if err := json.Unmarshal(template, &tmpl); err != nil {
-		return nil, fmt.Errorf("template sandbox: %w", err)
-	}
-
-	var fs map[string]json.RawMessage
-	if raw, ok := doc["filesystem"]; ok {
-		if err := json.Unmarshal(raw, &fs); err != nil {
-			return nil, fmt.Errorf("existing sandbox.filesystem: %w", err)
-		}
-	} else {
-		fs = map[string]json.RawMessage{}
-	}
-	var tmplFs map[string]json.RawMessage
-	if raw, ok := tmpl["filesystem"]; ok {
-		if err := json.Unmarshal(raw, &tmplFs); err != nil {
-			return nil, fmt.Errorf("template sandbox.filesystem: %w", err)
-		}
-	}
-	for _, key := range []string{"allowRead", "allowWrite"} {
-		_, inExisting := fs[key]
-		_, inTemplate := tmplFs[key]
-		if !inExisting && !inTemplate {
-			continue // neither side declares it — do not inject an empty array
-		}
-		merged, err := unionArray(fs[key], tmplFs[key])
-		if err != nil {
-			return nil, fmt.Errorf("sandbox.filesystem.%s: %w", key, err)
-		}
-		encoded, _ := json.Marshal(merged)
-		fs[key] = encoded
-	}
-	fsEncoded, err := json.Marshal(fs)
+	exValue, err := decodeJSON(existing)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("existing: %w", err)
 	}
-	doc["filesystem"] = fsEncoded
+	return deepMerge(exValue, tmplValue), nil
+}
 
-	var net map[string]json.RawMessage
-	if raw, ok := doc["network"]; ok {
-		if err := json.Unmarshal(raw, &net); err != nil {
-			return nil, fmt.Errorf("existing sandbox.network: %w", err)
+// deepMerge fuses template into existing: objects merge key by key, arrays
+// union with existing entries first, existing scalars win, and template-only
+// keys are adopted. Works for any settings shape, so new template keys reach
+// already-configured machines without per-key code.
+func deepMerge(existing, template any) any {
+	switch ex := existing.(type) {
+	case map[string]any:
+		tm, ok := template.(map[string]any)
+		if !ok {
+			return existing
 		}
-	} else {
-		net = map[string]json.RawMessage{}
-	}
-	var tmplNet map[string]json.RawMessage
-	if raw, ok := tmpl["network"]; ok {
-		if err := json.Unmarshal(raw, &tmplNet); err != nil {
-			return nil, fmt.Errorf("template sandbox.network: %w", err)
+		out := make(map[string]any, len(ex)+len(tm))
+		maps.Copy(out, tm)
+		for k, v := range ex {
+			if tmv, ok := tm[k]; ok {
+				out[k] = deepMerge(v, tmv)
+				continue
+			}
+			out[k] = v
 		}
+		return out
+	case []any:
+		ta, ok := template.([]any)
+		if !ok {
+			return existing
+		}
+		return unionValues(ex, ta)
+	default:
+		return existing
 	}
-	_, inNet := net["allowedDomains"]
-	_, inTmplNet := tmplNet["allowedDomains"]
-	if inNet || inTmplNet {
-		merged, err := unionArray(net["allowedDomains"], tmplNet["allowedDomains"])
+}
+
+// unionValues merges two JSON value arrays, existing entries first, deduped
+// by canonical encoding so re-runs stay idempotent.
+func unionValues(existing, template []any) []any {
+	seen := map[string]bool{}
+	out := make([]any, 0, len(existing)+len(template))
+	add := func(value any) {
+		key, err := json.Marshal(value)
 		if err != nil {
-			return nil, fmt.Errorf("sandbox.network.allowedDomains: %w", err)
+			return
 		}
-		encoded, _ := json.Marshal(merged)
-		net["allowedDomains"] = encoded
+		if !seen[string(key)] {
+			seen[string(key)] = true
+			out = append(out, value)
+		}
 	}
-	netEncoded, err := json.Marshal(net)
-	if err != nil {
-		return nil, err
+	for _, v := range existing {
+		add(v)
 	}
-	doc["network"] = netEncoded
-
-	return json.MarshalIndent(doc, "", "  ")
+	for _, v := range template {
+		add(v)
+	}
+	return out
 }
 
 // managedHookMarker marks hook entries owned by agentctl: any hook whose
@@ -321,86 +361,6 @@ func jsonEqualBytes(a, b []byte) bool {
 		return false
 	}
 	return bytes.Equal(ac, bc)
-}
-
-// unionArray merges two JSON string arrays, existing entries first, deduped.
-func unionArray(existing, extra json.RawMessage) ([]string, error) {
-	var base []string
-	if len(existing) > 0 {
-		if err := json.Unmarshal(existing, &base); err != nil {
-			return nil, err
-		}
-	}
-	var add []string
-	if len(extra) > 0 {
-		if err := json.Unmarshal(extra, &add); err != nil {
-			return nil, err
-		}
-	}
-	seen := map[string]bool{}
-	out := make([]string, 0, len(base)+len(add))
-	for _, s := range base {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	for _, s := range add {
-		if !seen[s] {
-			seen[s] = true
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
-// unionPermissions merges the template's allow/ask/deny entries into the
-// existing block, keeping existing entries first and deduplicating.
-func unionPermissions(existing, template json.RawMessage) (json.RawMessage, error) {
-	out := map[string]json.RawMessage{}
-	if len(existing) > 0 {
-		if err := json.Unmarshal(existing, &out); err != nil {
-			return nil, fmt.Errorf("existing permissions: %w", err)
-		}
-	}
-	var tmpl map[string]json.RawMessage
-	if err := json.Unmarshal(template, &tmpl); err != nil {
-		return nil, fmt.Errorf("template permissions: %w", err)
-	}
-	for _, key := range []string{"allow", "ask", "deny"} {
-		var rules []string
-		if raw, ok := out[key]; ok {
-			if err := json.Unmarshal(raw, &rules); err != nil {
-				return nil, fmt.Errorf("existing permissions.%s: %w", key, err)
-			}
-		}
-		var templateRules []string
-		if raw, ok := tmpl[key]; ok {
-			if err := json.Unmarshal(raw, &templateRules); err != nil {
-				return nil, fmt.Errorf("template permissions.%s: %w", key, err)
-			}
-		}
-		seen := map[string]bool{}
-		for _, r := range rules {
-			seen[r] = true
-		}
-		for _, r := range templateRules {
-			if !seen[r] {
-				seen[r] = true
-				rules = append(rules, r)
-			}
-		}
-		encoded, err := json.Marshal(rules)
-		if err != nil {
-			return nil, err
-		}
-		out[key] = encoded
-	}
-	encoded, err := json.Marshal(out)
-	if err != nil {
-		return nil, err
-	}
-	return encoded, nil
 }
 
 // Run applies the plan: writes the settings file (and the global backup

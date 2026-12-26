@@ -88,9 +88,7 @@
         "~/.cache/pre-commit",
         "~/.cache/prek",
         "~/go/bin",
-        "~/.config/gh",
-        "~/.ssh/known_hosts",
-        "~/Library/Application Support/rex/agent/**"
+        "~/.config/gh"
       ],
       "allowWrite": [
         "~/go/pkg/mod",
