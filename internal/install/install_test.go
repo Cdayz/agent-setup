@@ -153,6 +153,8 @@ func TestRunGlobalMergesAndUnionsPermissions(t *testing.T) {
 	require.Contains(t, allow, "Bash(rg:*)", "template allow entries are unioned")
 
 	sandbox := doc["sandbox"].(map[string]any)
+	excluded := sandbox["excludedCommands"].([]any)
+	require.Contains(t, excluded, "git push *", "push runs outside the sandbox on the user's real credential store")
 	fs := sandbox["filesystem"].(map[string]any)
 	writePaths := fs["allowWrite"].([]any)
 	require.Contains(t, writePaths, "~/custom-cache", "existing cache paths survive")

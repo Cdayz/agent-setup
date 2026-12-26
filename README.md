@@ -224,7 +224,7 @@ Claude Code matching notes that shaped this list:
 
 ## Sandbox
 
-The settings include a top-level `sandbox` block (it is **not** `permissions.sandbox`): enabled, with `autoAllowBashIfSandboxed` so sandboxed commands run without prompts. It allows writing to the Go module cache and tool caches (`~/go/pkg/mod`, `~/Library/Caches`, `~/.cache`), reading `~/go/bin` so go-installed tools like `staticcheck` run and `~/.config/gh` so the gh credential helper can authenticate, and reaching the Go module proxy domains (`proxy.golang.org`, `sum.golang.org`). If a tool needs another cache path, add it to `sandbox.filesystem.allowWrite` or set `enabled: false`. Common credential locations are hidden from sandboxed commands by Claude Code itself.
+The settings include a top-level `sandbox` block (it is **not** `permissions.sandbox`): enabled, with `autoAllowBashIfSandboxed` so sandboxed commands run without prompts. It allows writing to the Go module cache and tool caches (`~/go/pkg/mod`, `~/Library/Caches`, `~/.cache`), reading `~/go/bin` so go-installed tools like `staticcheck` run and `~/.config/gh` so the gh credential helper can authenticate, and reaching the Go module proxy domains (`proxy.golang.org`, `sum.golang.org`). `git push` is on `sandbox.excludedCommands`: the credential store (keychain) is hidden from sandboxed processes, so push runs outside it through the normal permission prompt instead. If a tool needs another cache path, add it to `sandbox.filesystem.allowWrite` or set `enabled: false`. Common credential locations are hidden from sandboxed commands by Claude Code itself.
 
 ## Security tooling
 

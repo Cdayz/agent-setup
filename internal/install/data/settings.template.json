@@ -80,6 +80,9 @@
   "sandbox": {
     "enabled": true,
     "autoAllowBashIfSandboxed": true,
+    "excludedCommands": [
+      "git push *"
+    ],
     "filesystem": {
       "allowRead": [
         "~/go/pkg/mod",
