@@ -1,0 +1,28 @@
+{
+  "defaults": true,
+  "audit": true,
+  "rules": [
+    {
+      "id": "prefer-rg",
+      "decision": "advise",
+      "reason": "Soft mode: prefer `rg` over grep — faster, respects .gitignore (rg -n PATTERN DIR)."
+    },
+    {
+      "id": "prefer-fd",
+      "disabled": true
+    },
+    {
+      "id": "no-large-downloads",
+      "tools": ["Bash"],
+      "command_regex": "\\b(?:curl|wget)\\b[^|;&]*-{1,2}o\\b",
+      "decision": "ask-me-never",
+      "disabled": true,
+      "reason": "Example of a custom rule — flip decision to deny/advise and adjust the regex."
+    }
+  ],
+  "quota": {
+    "base_url": "https://api.z.ai",
+    "token_command": "~/.claude/api-key-helper.sh",
+    "timeout_ms": 5000
+  }
+}

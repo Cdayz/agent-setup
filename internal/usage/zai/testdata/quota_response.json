@@ -1,0 +1,25 @@
+{
+  "data": {
+    "limits": [
+      {
+        "type": "TIME_LIMIT",
+        "percentage": 4,
+        "nextResetTime": 1798500000000
+      },
+      {
+        "type": "TOKENS_LIMIT",
+        "unit": 6,
+        "number": 1,
+        "percentage": 12.5,
+        "nextResetTime": 1798700000000
+      },
+      {
+        "type": "TOKENS_LIMIT",
+        "unit": 3,
+        "number": 5,
+        "percentage": 41.6,
+        "nextResetTime": 1798500000000
+      }
+    ]
+  }
+}
