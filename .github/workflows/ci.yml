@@ -36,4 +36,6 @@ jobs:
         with:
           python-version: '3.x'
       - run: pip install pre-commit
-      - run: pre-commit run --all-files
+      # lint покрывает golangci-lint-action в job test; hook language: golang
+      # собирал бы golangci-lint из исходников на каждый прогон
+      - run: SKIP=golangci-lint pre-commit run --all-files
