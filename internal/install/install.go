@@ -80,7 +80,6 @@ const settingsTemplate = `{
       "Read(~/.gnupg/**)",
       "Read(~/.config/sops/**)",
       "Read(~/.kube/**)",
-      "Read(~/.claude/settings.json)",
       "Read(~/.claude/.credentials.json)",
       "Bash(sudo:*)",
       "Bash(sudo)",

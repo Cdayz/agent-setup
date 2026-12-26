@@ -97,7 +97,6 @@
       "Read(~/.gnupg/**)",
       "Read(~/.config/sops/**)",
       "Read(~/.kube/**)",
-      "Read(~/.claude/settings.json)",
       "Read(~/.claude/.credentials.json)",
       "Read(~/Library/Application Support/Claude/**)",
       "Bash(sudo:*)",
