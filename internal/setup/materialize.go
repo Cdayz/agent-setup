@@ -46,14 +46,14 @@ func writeEmbeddedFile(agentsDir string, files fs.FS, path string) (Action, erro
 	if _, err := os.Lstat(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return Action{}, err
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return Action{}, err
 	}
 	content, err := fs.ReadFile(files, path)
 	if err != nil {
 		return Action{}, err
 	}
-	if err := os.WriteFile(target, content, 0o644); err != nil {
+	if err := os.WriteFile(target, content, 0o600); err != nil {
 		return Action{}, err
 	}
 	return Action{Op: OpSync, Target: target}, nil

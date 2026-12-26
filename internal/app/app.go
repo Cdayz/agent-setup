@@ -100,7 +100,7 @@ func (d Deps) RunStatusline(ctx context.Context) error {
 	return nil
 }
 
-func (d Deps) RunPreToolHook(ctx context.Context) error {
+func (d Deps) RunPreToolHook(_ context.Context) error {
 	raw, _ := io.ReadAll(io.LimitReader(d.Stdin, stdinLimitBytes))
 	call, err := d.PreTool.DecodePreToolCall(raw)
 	if err != nil {

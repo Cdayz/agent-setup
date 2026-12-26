@@ -232,8 +232,8 @@ Layered, all open source:
 
 | layer | tool | how |
 |---|---|---|
-| static analysis | `staticcheck`, `gosec`, `govulncheck` | `task lint`, `task security` |
-| secrets | [gitleaks](https://github.com/gitleaks/gitleaks) | PostToolUse recipe below, or pre-commit |
+| static analysis | `golangci-lint`, `staticcheck`, `gosec`, `govulncheck` | pre-commit + CI; `task lint`, `task security` |
+| secrets | [gitleaks](https://github.com/gitleaks/gitleaks) | pre-commit here; PostToolUse recipe below |
 | CI review | [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review) | GitHub Action on PRs |
 | runtime policy | this repo's PreToolUse hook + permissions + sandbox | above |
 
@@ -272,6 +272,7 @@ task build   # bin/agentctl
 task test    # go test ./...
 task lint    # vet + staticcheck
 task security
+pre-commit install   # gitleaks, whitespace fixes, golangci-lint on every commit
 ```
 
 Config smoke tests:

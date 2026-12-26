@@ -155,9 +155,7 @@ func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 	token, trace := app.ResolveQuotaToken(quotaCfg, os.Getenv, timeout, app.RunTokenCommand, store)
 	deps.Token = token
 	deps.TokenTrace = trace
-	if log.Debug().Enabled() {
-		log.Debug().Strs("sources", trace).Msg("token resolution")
-	}
+	log.Debug().Strs("sources", trace).Msg("token resolution")
 	deps.Usage = zai.NewClient(quotaBaseURL(quotaCfg), token, timeout)
 	return deps, nil
 }
@@ -323,7 +321,7 @@ func newSetupCmd(_ zerolog.Logger) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "setup",
 		Short: "converge ~/.agents wiring into ~/.claude (skills, constitution, shared memory)",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			actions, err := setup.Run(setup.Options{Force: force, DryRun: dryRun, HomeFiles: home.Files})
 			if err != nil {
 				return err
@@ -392,7 +390,7 @@ func newDoctorCmd(_ zerolog.Logger) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
 		Short: "check tools, config, and quota token availability",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			deps, err := buildDeps(logging.New(os.Stderr), depsOptions{})
 			if err != nil {
 				return err
@@ -421,7 +419,7 @@ func newQuotaCmd(log zerolog.Logger) *cobra.Command {
 	show := &cobra.Command{
 		Use:   "show",
 		Short: "print cached usage windows",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(_ *cobra.Command, _ []string) error {
 			deps, err := buildDeps(log, depsOptions{})
 			if err != nil {
 				return err

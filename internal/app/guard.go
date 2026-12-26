@@ -61,7 +61,7 @@ func (d Deps) RunSecretGuard(ctx context.Context) error {
 	raw, _ := io.ReadAll(io.LimitReader(d.Stdin, stdinLimitBytes))
 	call, err := d.PreTool.DecodePreToolCall(raw)
 	if err != nil || call.FilePath == "" {
-		return nil
+		return nil //nolint:nilerr // unparsable input — fail open
 	}
 	if isTestArtifact(call.FilePath) {
 		d.Log.Debug().Str("file", call.FilePath).Msg("secret guard skipped: test artifact")
@@ -69,7 +69,7 @@ func (d Deps) RunSecretGuard(ctx context.Context) error {
 	}
 	content, err := os.ReadFile(call.FilePath)
 	if err != nil || len(content) == 0 {
-		return nil
+		return nil //nolint:nilerr // unreadable file — nothing to scan
 	}
 	if d.SecretScan == nil {
 		return nil

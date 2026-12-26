@@ -17,16 +17,16 @@ import (
 // response and emits hookSpecificOutput.updatedToolOutput. The response is
 // rewritten as raw JSON — only string contents are replaced, so any tool's
 // output shape survives. A clean or non-JSON response is a silent no-op.
-func (d Deps) RunRedact(ctx context.Context) error {
+func (d Deps) RunRedact(_ context.Context) error {
 	raw, _ := io.ReadAll(io.LimitReader(d.Stdin, stdinLimitBytes))
 	call, responseRaw, err := d.PostTool.DecodePostToolCall(raw)
 	if err != nil || len(responseRaw) == 0 {
-		return nil
+		return nil //nolint:nilerr // unparsable input — pass the original output through
 	}
 
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, responseRaw); err != nil {
-		return nil // not JSON — nothing can be masked safely
+		return nil //nolint:nilerr // not JSON — nothing can be masked safely
 	}
 	masked, matches := secretscan.Redact(compact.Bytes())
 	if len(matches) == 0 {
@@ -35,7 +35,7 @@ func (d Deps) RunRedact(ctx context.Context) error {
 
 	var updated json.RawMessage
 	if err := json.Unmarshal([]byte(masked), &updated); err != nil {
-		return nil // never emit broken JSON — the original is the safer default
+		return nil //nolint:nilerr // never emit broken JSON — the original is the safer default
 	}
 
 	rules := map[string]int{}

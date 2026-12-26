@@ -175,7 +175,7 @@ func materialize(l link, opts Options) (Action, error) {
 	if err := ensureSource(l); err != nil {
 		return Action{}, err
 	}
-	if err := os.MkdirAll(filepath.Dir(l.target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(l.target), 0o750); err != nil {
 		return Action{}, fmt.Errorf("create %s: %w", filepath.Dir(l.target), err)
 	}
 	if err := os.Symlink(l.source, l.target); err != nil {
@@ -195,18 +195,14 @@ func ensureSource(l link) error {
 	if l.kind != entryDir {
 		return nil // file sources belong to seedSources, never created here
 	}
-	if err := os.MkdirAll(l.source, 0o755); err != nil {
+	if err := os.MkdirAll(l.source, 0o750); err != nil {
 		return fmt.Errorf("create %s: %w", l.source, err)
 	}
 	return nil
 }
 
 func reconvSymlink(l link, opts Options) (Action, error) {
-	same, err := resolvesTo(l.target, l.source)
-	if err != nil {
-		return Action{}, err
-	}
-	if same {
+	if resolvesTo(l.target, l.source) {
 		return Action{Op: OpUnchanged, Source: l.source, Target: l.target}, nil
 	}
 	if opts.DryRun {
@@ -227,16 +223,16 @@ func reconvSymlink(l link, opts Options) (Action, error) {
 // resolvesTo reports whether the destination symlink ends up at the source,
 // tolerating relative links; a dangling link or a missing source is never
 // "same".
-func resolvesTo(symlinkPath, sourcePath string) (bool, error) {
+func resolvesTo(symlinkPath, sourcePath string) bool {
 	resolvedSymlink, err := filepath.EvalSymlinks(symlinkPath)
 	if err != nil {
-		return false, nil
+		return false
 	}
 	resolvedSource, err := filepath.EvalSymlinks(sourcePath)
 	if err != nil {
-		return false, nil
+		return false
 	}
-	return resolvedSymlink == resolvedSource, nil
+	return resolvedSymlink == resolvedSource
 }
 
 // convergeEntry moves existing destination content into a missing canonical
@@ -259,7 +255,7 @@ func adopt(l link, opts Options) (Action, error) {
 	if opts.DryRun {
 		return Action{Op: OpAdopt, Source: l.source, Target: l.target}, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(l.source), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(l.source), 0o750); err != nil {
 		return Action{}, fmt.Errorf("create %s: %w", filepath.Dir(l.source), err)
 	}
 	if err := os.Rename(l.target, l.source); err != nil {
@@ -310,10 +306,10 @@ func seedSources(opts Options) ([]Action, error) {
 			actions = append(actions, Action{Op: OpCreate, Target: path})
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			return nil, fmt.Errorf("create %s: %w", filepath.Dir(path), err)
 		}
-		if err := os.WriteFile(path, nil, 0o644); err != nil {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
 			return nil, fmt.Errorf("create %s: %w", path, err)
 		}
 		actions = append(actions, Action{Op: OpCreate, Target: path})
