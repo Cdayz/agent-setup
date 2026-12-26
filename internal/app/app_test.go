@@ -31,7 +31,7 @@ func (f fixedUsage) FetchUsage(context.Context) (usage.Usage, error) {
 
 func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *bytes.Buffer) {
 	t.Helper()
-	ruleSet, err := rules.Load(rules.Options{IncludeDefaults: true, DisableOnce: true})
+	ruleSet, _, err := rules.Load(rules.Options{IncludeDefaults: true, DisableOnce: true})
 	require.NoError(t, err)
 	var stdout bytes.Buffer
 	return app.Deps{

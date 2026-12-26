@@ -25,10 +25,17 @@ type RuleSet struct {
 	once  *seenState
 }
 
-func Load(opts Options) (*RuleSet, error) {
+// Load builds the effective rule set. A rule whose regex does not compile
+// is skipped and reported in the returned warnings — one broken rule must
+// not disable the rest of the policy.
+func Load(opts Options) (*RuleSet, []string, error) {
+	var warnings []string
 	var base []Rule
 	if opts.IncludeDefaults {
 		base = Defaults()
+		for i := range base {
+			base[i].Source = "default"
+		}
 	}
 	merged := mergeRules(base, opts.Overrides)
 
@@ -39,7 +46,8 @@ func Load(opts Options) (*RuleSet, error) {
 		}
 		c, err := compile(r)
 		if err != nil {
-			return nil, err
+			warnings = append(warnings, fmt.Sprintf("rule %s skipped: %v", r.ID, err))
+			continue
 		}
 		compiledRules = append(compiledRules, c)
 	}
@@ -48,7 +56,7 @@ func Load(opts Options) (*RuleSet, error) {
 	if !opts.DisableOnce {
 		once = newSeenState(opts.StateDir)
 	}
-	return &RuleSet{rules: compiledRules, once: once}, nil
+	return &RuleSet{rules: compiledRules, once: once}, warnings, nil
 }
 
 // Evaluate returns the first matching rule. Once-rules already seen for this

@@ -41,6 +41,14 @@ func Paths() []string {
 	}
 	paths = append(paths, filepath.Join(".claude", "agentctl.json"))
 	paths = append(paths, UserPaths()...)
+	// Project rule files merge last: rule overrides are last-wins, and a
+	// project carve-out must beat user-level rules.
+	if projectDir := os.Getenv("CLAUDE_PROJECT_DIR"); projectDir != "" {
+		paths = append(paths, filepath.Join(projectDir, "agentctl.rules.json"))
+	}
+	if rulesFile := os.Getenv("AGENTCTL_RULES"); rulesFile != "" {
+		paths = append(paths, rulesFile)
+	}
 	return paths
 }
 
@@ -131,8 +139,12 @@ func PlanBaseURL(anthropicBase string) string {
 	return base
 }
 
-func Load(paths []string) (File, error) {
+// Load merges the config files in order. A file that fails to parse is
+// skipped and reported in the returned warnings — one broken file must not
+// disable the rest of the configuration.
+func Load(paths []string) (File, []string, error) {
 	var out File
+	var warnings []string
 	index := map[string]int{}
 	for _, p := range paths {
 		raw, err := os.ReadFile(p) // #nosec G304 -- paths come from operator config locations
@@ -141,7 +153,8 @@ func Load(paths []string) (File, error) {
 		}
 		var f File
 		if err := json.Unmarshal(raw, &f); err != nil {
-			return File{}, fmt.Errorf("%s: %w", p, err)
+			warnings = append(warnings, fmt.Sprintf("%s: %v", p, err))
+			continue
 		}
 		if out.Defaults == nil {
 			out.Defaults = f.Defaults
@@ -153,6 +166,7 @@ func Load(paths []string) (File, error) {
 			out.Quota = f.Quota
 		}
 		for _, r := range f.Rules {
+			r.Source = labelForPath(p)
 			if i, ok := index[r.ID]; ok {
 				out.Rules[i] = r
 				continue
@@ -161,5 +175,21 @@ func Load(paths []string) (File, error) {
 			out.Rules = append(out.Rules, r)
 		}
 	}
-	return out, nil
+	return out, warnings, nil
+}
+
+// labelForPath names the config source for display. Rules merge last-wins,
+// so the label tracks which file the surviving copy came from.
+func labelForPath(p string) string {
+	base := filepath.Base(p)
+	switch {
+	case strings.HasSuffix(p, "agentctl.rules.json"):
+		return "project rules"
+	case strings.Contains(p, ".claude"):
+		return "project config"
+	case strings.Contains(p, "agentctl"):
+		return "user config"
+	default:
+		return base
+	}
 }

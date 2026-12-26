@@ -20,6 +20,10 @@ type Rule struct {
 	TranslateTo     string   `json:"translate_to,omitempty"`
 	Once            bool     `json:"once,omitempty"`
 	Disabled        bool     `json:"disabled,omitempty"`
+
+	// Source records where the rule came from ("default", "project rules",
+	// "user config"). Not part of the rule file format.
+	Source string `json:"-"`
 }
 
 type Input struct {

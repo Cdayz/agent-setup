@@ -71,15 +71,18 @@ type depsOptions struct {
 }
 
 func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
-	cfg, cfgErr := config.Load(config.Paths())
-	if cfgErr != nil {
-		log.Warn().Err(cfgErr).Msg("config load failed; using defaults")
+	cfg, cfgWarnings, _ := config.Load(config.Paths())
+	for _, w := range cfgWarnings {
+		log.Warn().Msg("config: " + w)
 	}
 
-	ruleSet, err := rules.Load(rules.Options{
+	ruleSet, ruleWarnings, err := rules.Load(rules.Options{
 		IncludeDefaults: cfg.Defaults == nil || *cfg.Defaults,
 		Overrides:       cfg.Rules,
 	})
+	for _, w := range ruleWarnings {
+		log.Warn().Msg("rules: " + w)
+	}
 	if err != nil {
 		return app.Deps{}, fmt.Errorf("load rules: %w", err)
 	}
@@ -348,9 +351,9 @@ func newTokenCmd(log zerolog.Logger) *cobra.Command {
 		Short: "quota token in the OS keychain",
 	}
 	load := func() (config.Quota, secretstore.Store, error) {
-		file, err := config.Load(config.Paths())
-		if err != nil {
-			log.Warn().Err(err).Msg("config load failed; using defaults")
+		file, fileWarnings, err := config.Load(config.Paths())
+		for _, w := range fileWarnings {
+			log.Warn().Msg("config: " + w)
 		}
 		quota := config.Quota{}
 		if file.Quota != nil {
@@ -508,7 +511,7 @@ func newRulesCmd(log zerolog.Logger) *cobra.Command {
 				if tools == "" {
 					tools = "any"
 				}
-				fmt.Fprintf(os.Stdout, "%s (%s) %s\n  %s\n", r.ID, r.Decision, tools, r.Reason)
+				fmt.Fprintf(os.Stdout, "%s (%s, %s) %s\n  %s\n", r.ID, r.Decision, r.Source, tools, r.Reason)
 			}
 			return nil
 		},
@@ -521,14 +524,17 @@ func newRulesCmd(log zerolog.Logger) *cobra.Command {
 			command, _ := cmd.Flags().GetString("command")
 			file, _ := cmd.Flags().GetString("file")
 
-			cfg, cfgErr := config.Load(config.Paths())
-			if cfgErr != nil {
-				log.Warn().Err(cfgErr).Msg("config load failed; using defaults")
+			cfg, cfgWarnings, _ := config.Load(config.Paths())
+			for _, w := range cfgWarnings {
+				log.Warn().Msg("config: " + w)
 			}
-			ruleSet, err := rules.Load(rules.Options{
+			ruleSet, ruleWarnings, err := rules.Load(rules.Options{
 				IncludeDefaults: cfg.Defaults == nil || *cfg.Defaults,
 				Overrides:       cfg.Rules,
 			})
+			for _, w := range ruleWarnings {
+				log.Warn().Msg("rules: " + w)
+			}
 			if err != nil {
 				return fmt.Errorf("load rules: %w", err)
 			}

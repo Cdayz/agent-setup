@@ -8,11 +8,11 @@ import (
 	"github.com/cdayz/agents-setup/internal/rules"
 )
 
-func newTestSet(t *testing.T, overrides ...rules.Rule) *rules.RuleSet {
+func newTestSet(t *testing.T, overrides ...rules.Rule) (*rules.RuleSet, []string) {
 	t.Helper()
-	rs, err := rules.Load(rules.Options{IncludeDefaults: true, DisableOnce: true, Overrides: overrides})
+	rs, warnings, err := rules.Load(rules.Options{IncludeDefaults: true, DisableOnce: true, Overrides: overrides})
 	require.NoError(t, err)
-	return rs
+	return rs, warnings
 }
 
 func TestEvaluateDefaultRules(t *testing.T) {
@@ -64,7 +64,7 @@ func TestEvaluateDefaultRules(t *testing.T) {
 		{"environment helper file passes", rules.Input{ToolName: "Write", FilePath: "internal/envconfig/env.go"}, "", ""},
 	}
 
-	rs := newTestSet(t)
+	rs, _ := newTestSet(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rule, matched := rs.Evaluate(tt.input)
@@ -80,7 +80,7 @@ func TestEvaluateDefaultRules(t *testing.T) {
 }
 
 func TestOverrideReplacesDefaultByID(t *testing.T) {
-	rs := newTestSet(t, rules.Rule{
+	rs, _ := newTestSet(t, rules.Rule{
 		ID:           "prefer-rg",
 		Tools:        []string{"Bash"},
 		CommandRegex: `\bgrep\b`,
@@ -94,18 +94,50 @@ func TestOverrideReplacesDefaultByID(t *testing.T) {
 }
 
 func TestDisabledOverrideIsSkipped(t *testing.T) {
-	rs := newTestSet(t, rules.Rule{ID: "prefer-rg", Disabled: true})
+	rs, _ := newTestSet(t, rules.Rule{ID: "prefer-rg", Disabled: true})
 	_, matched := rs.Evaluate(rules.Input{ToolName: "Bash", Command: "grep x"})
 	require.False(t, matched)
 }
 
-func TestBadOverrideRegexIsReported(t *testing.T) {
-	_, err := rules.Load(rules.Options{Overrides: []rules.Rule{{ID: "broken", Tools: []string{"Bash"}, CommandRegex: "("}}})
-	require.ErrorContains(t, err, "broken")
+func TestBadOverrideRegexIsSkippedWithWarning(t *testing.T) {
+	rs, warnings, err := rules.Load(rules.Options{
+		Overrides: []rules.Rule{
+			{ID: "broken", Tools: []string{"Bash"}, CommandRegex: "("},
+			{ID: "healthy", Tools: []string{"Bash"}, CommandRegex: `\bgrep\b`, Decision: rules.DecisionDeny, Reason: "x"},
+		},
+		IncludeDefaults: false,
+		DisableOnce:     true,
+	})
+	require.NoError(t, err)
+	ids := make([]string, 0, len(rs.Rules()))
+	for _, r := range rs.Rules() {
+		ids = append(ids, r.ID)
+	}
+	require.NotContains(t, ids, "broken", "broken rule is skipped")
+	require.Contains(t, ids, "healthy", "healthy rules keep working")
+	require.Len(t, warnings, 1)
+	require.Contains(t, warnings[0], "broken")
+}
+
+func TestLoadTagsSources(t *testing.T) {
+	rs, _, err := rules.Load(rules.Options{
+		IncludeDefaults: true,
+		DisableOnce:     true,
+		Overrides:       []rules.Rule{{ID: "prefer-rg", Decision: rules.DecisionDeny, Source: "project rules"}},
+	})
+	require.NoError(t, err)
+
+	sources := map[string]string{}
+	for _, r := range rs.Rules() {
+		sources[r.ID] = r.Source
+	}
+	require.Equal(t, "default", sources["no-privilege-escalation"])
+	require.Equal(t, "default", sources["warn-kill-9"])
+	require.Equal(t, "project rules", sources["prefer-rg"], "override keeps its source label")
 }
 
 func TestOnceRuleFiresOncePerSession(t *testing.T) {
-	rs, err := rules.Load(rules.Options{IncludeDefaults: true, StateDir: t.TempDir()})
+	rs, _, err := rules.Load(rules.Options{IncludeDefaults: true, StateDir: t.TempDir()})
 	require.NoError(t, err)
 
 	first := rules.Input{SessionID: "s1", ToolName: "Grep"}
@@ -121,7 +153,7 @@ func TestOnceRuleFiresOncePerSession(t *testing.T) {
 }
 
 func TestRulesReturnsEnabledRules(t *testing.T) {
-	rs := newTestSet(t, rules.Rule{ID: "extra-rule", Tools: []string{"Bash"}, Decision: rules.DecisionDeny, Reason: "x"})
+	rs, _ := newTestSet(t, rules.Rule{ID: "extra-rule", Tools: []string{"Bash"}, Decision: rules.DecisionDeny, Reason: "x"})
 	got := rs.Rules()
 	ids := make([]string, 0, len(got))
 	for _, r := range got {
