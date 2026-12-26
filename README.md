@@ -156,7 +156,7 @@ echo '{"tool_name":"Bash","tool_input":{"command":"grep -rn x ."}}' | agentctl h
 
 ## Permissions
 
-`.claude/settings.json` ships a starter allow/ask/deny list (mirrored in `templates/settings.json`):
+`.claude/settings.json` ships a starter allow/ask/deny list (the canonical copy lives in `internal/install/data/settings.template.json` — `agentctl install --dry-run` previews exactly what it produces):
 
 - **allow** — read-only tools (`Read`, `Glob`, `Grep`, `LSP`), your search stack (`rg`, `fd`, `ast-grep`, `ast-index`), safe git reads, `go build/vet/test`, `gofmt`, `staticcheck`, `jq`, scoped `make` targets
 - **ask** — anything outward-facing or mutating: `git push`, `gh pr create/merge`, `curl`/`wget`, `rm`, `mv`, `ssh`, `go get/install/run`, package managers, `docker`
