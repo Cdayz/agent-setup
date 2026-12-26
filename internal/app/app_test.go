@@ -126,13 +126,26 @@ func TestRunAuditShowAndStats(t *testing.T) {
 	logger.Record(audit.Entry{ToolName: "Bash", Decision: "deny", RuleID: "prefer-rg", Detail: "grep x"})
 	logger.Record(audit.Entry{ToolName: "Write", Decision: "advise", RuleID: "env-file-write", Detail: ".env"})
 
+	deps.NoColor = true
 	require.NoError(t, deps.RunAuditShow(20))
-	require.Contains(t, stdout.String(), "deny prefer-rg Bash grep x")
-	require.Contains(t, stdout.String(), "advise env-file-write Write .env")
+	require.Contains(t, stdout.String(), "deny   prefer-rg                Bash       grep x")
+	require.Contains(t, stdout.String(), "advise env-file-write           Write      .env")
 
 	require.NoError(t, deps.RunAuditStats())
 	require.Contains(t, stdout.String(), "prefer-rg deny\t1")
 	require.Contains(t, stdout.String(), "total\t2")
+}
+
+func TestRunAuditShowColorizesDecisions(t *testing.T) {
+	deps, stdout := testDeps(t, "", fixedUsage{})
+	deps.NoColor = false
+	deps.AuditPath = filepath.Join(t.TempDir(), "audit.jsonl")
+	logger := audit.New(deps.AuditPath)
+	logger.Record(audit.Entry{ToolName: "Bash", Decision: "deny", RuleID: "prefer-rg", Detail: "grep x"})
+
+	require.NoError(t, deps.RunAuditShow(20))
+	require.Contains(t, stdout.String(), "\033[1;31m", "deny rows are bold red")
+	require.Contains(t, stdout.String(), "\033[2m", "timestamps are dim")
 }
 
 func TestRunAuditShowWithoutLogErrors(t *testing.T) {

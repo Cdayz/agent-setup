@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -40,9 +41,9 @@ type Deps struct {
 	AuditPath  string
 	SecretScan SecretScanRunner
 
-	Now     func() time.Time
-	Width   int
-	NoColor bool
+	Now      func() time.Time
+	Width    int
+	NoColor  bool
 	ShowCost bool
 	ShowGit  bool
 	Home     string
@@ -174,9 +175,26 @@ func (d Deps) RunAuditShow(limit int) error {
 		entries = entries[len(entries)-limit:]
 	}
 	for _, e := range entries {
-		fmt.Fprintf(d.Stdout, "%s %s %s %s %s\n", e.Time.Format("01-02 15:04:05"), e.Decision, e.RuleID, e.ToolName, e.Detail)
+		fmt.Fprintln(d.Stdout, auditLine(e, d.NoColor))
 	}
 	return nil
+}
+
+// auditLine renders one colored, column-aligned entry.
+func auditLine(e audit.Entry, noColor bool) string {
+	when := uiutil.Dim + e.Time.Format("01-02 15:04:05") + uiutil.Reset
+	decision := fmt.Sprintf("%-6s", e.Decision)
+	rule := fmt.Sprintf("%-24s", e.RuleID)
+	tool := fmt.Sprintf("%-10s", e.ToolName)
+	if !noColor {
+		if color := uiutil.ColorForDecision(e.Decision); color != "" {
+			decision = color + decision + uiutil.Reset
+		}
+		rule = uiutil.Bold + rule + uiutil.Reset
+		detail := uiutil.Dim + e.Detail + uiutil.Reset
+		return strings.TrimRight(fmt.Sprintf("%s %s %s %s %s", when, decision, rule, tool, detail), " ")
+	}
+	return strings.TrimRight(fmt.Sprintf("%s %s %s %s %s", when, decision, rule, tool, e.Detail), " ")
 }
 
 func (d Deps) RunAuditStats() error {

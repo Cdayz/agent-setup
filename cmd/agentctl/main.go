@@ -420,14 +420,16 @@ func newAuditCmd(log zerolog.Logger) *cobra.Command {
 		Short: "print recent hook decisions",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			limit, _ := cmd.Flags().GetInt("limit")
-			deps, err := buildDeps(log, depsOptions{})
+			noColor, _ := cmd.Flags().GetBool("no-color")
+			deps, err := buildDeps(log, depsOptions{noColor: noColor})
 			if err != nil {
 				return err
 			}
 			return deps.RunAuditShow(limit)
 		},
 	}
-	show.Flags().Int("limit", 20, "how many recent entries to print")
+	show.Flags().IntP("limit", "n", 20, "how many recent entries to print")
+	show.Flags().Bool("no-color", os.Getenv("NO_COLOR") != "", "disable ANSI colors")
 
 	stats := &cobra.Command{
 		Use:   "stats",
