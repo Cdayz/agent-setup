@@ -64,8 +64,8 @@ func newRootCmd(log zerolog.Logger) *cobra.Command {
 }
 
 type depsOptions struct {
-	noColor bool
-	width   int
+	noColor  bool
+	width    int
 	showCost bool
 	showGit  bool
 }
@@ -254,17 +254,20 @@ func newHookCmd(log zerolog.Logger) *cobra.Command {
 }
 
 func newInstallCmd(_ zerolog.Logger) *cobra.Command {
-	var force, dryRun bool
+	var force, dryRun, global bool
 	cmd := &cobra.Command{
-		Use:   "install [dir]",
-		Short: "scaffold .claude/settings.json with agentctl wiring into a repo",
+		Use:   "install [-g] [dir]",
+		Short: "scaffold agentctl wiring into a repo or, with -g, into ~/.claude/settings.json",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			dir := "."
+			if global && len(args) > 0 {
+				return errors.New("--global ignores the [dir] argument")
+			}
+			dir := ""
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			paths, err := install.Run(install.Options{Dir: dir, Force: force, DryRun: dryRun})
+			paths, err := install.Run(install.Options{Dir: dir, Force: force, DryRun: dryRun, Global: global})
 			if err != nil {
 				return err
 			}
@@ -278,6 +281,7 @@ func newInstallCmd(_ zerolog.Logger) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVarP(&global, "global", "g", false, "merge into ~/.claude/settings.json (hooks + statusline everywhere, permissions unioned, backup written)")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite settings not managed by agentctl")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print what would be written")
 	return cmd

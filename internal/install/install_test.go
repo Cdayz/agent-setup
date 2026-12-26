@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -99,4 +100,68 @@ func TestDryRunWritesNothing(t *testing.T) {
 
 	_, err = os.Stat(paths[0])
 	require.True(t, os.IsNotExist(err))
+}
+
+func TestRunGlobalMergesAndUnionsPermissions(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	target := filepath.Join(home, ".claude", "settings.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o750))
+	require.NoError(t, os.WriteFile(target, []byte(`{
+  "apiKeyHelper": "/Users/x/helper.sh",
+  "env": {"ANTHROPIC_BASE_URL": "https://api.z.ai"},
+  "model": "haiku",
+  "permissions": {"allow": ["Bash(ls:*)"], "deny": ["Read(~/.ssh/**)"]}
+}`), 0o600))
+
+	paths, err := install.Run(install.Options{Global: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{target}, paths)
+
+	raw, err := os.ReadFile(target)
+	require.NoError(t, err)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.Equal(t, "/Users/x/helper.sh", doc["apiKeyHelper"], "apiKeyHelper preserved")
+	require.Equal(t, "https://api.z.ai", doc["env"].(map[string]any)["ANTHROPIC_BASE_URL"], "env preserved")
+	require.Equal(t, "haiku", doc["model"], "model preserved")
+
+	perms := doc["permissions"].(map[string]any)
+	allow := perms["allow"].([]any)
+	require.Contains(t, allow, "Bash(ls:*)", "existing allow entries stay first")
+	require.Contains(t, allow, "Bash(rg:*)", "template allow entries are unioned")
+
+	backup, err := os.ReadFile(target + ".agentctl-backup")
+	require.NoError(t, err)
+	require.Contains(t, string(backup), "apiKeyHelper")
+}
+
+func TestRunGlobalIsIdempotent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	_, err := install.Run(install.Options{Global: true})
+	require.NoError(t, err)
+	_, err = install.Run(install.Options{Global: true})
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(raw), `"Bash(rg:*)"`), "union must not duplicate entries")
+}
+
+func TestRunGlobalFreshHomeWritesTemplate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	_, err := install.Run(install.Options{Global: true})
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"sandbox"`)
+	require.Contains(t, string(raw), "agentctl statusline")
 }

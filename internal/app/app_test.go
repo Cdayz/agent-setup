@@ -189,7 +189,9 @@ func TestRunSecretGuardSurvivesScannerFailure(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.txt")
 	require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Write","tool_input":{"file_path":"`+path+`"}}`, fixedUsage{})
-	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { return "", false, errors.New("gitleaks: unknown command") }
+	deps.SecretScan = func(context.Context, []byte) (string, bool, error) {
+		return "", false, errors.New("gitleaks: unknown command")
+	}
 
 	require.NoError(t, deps.RunSecretGuard(context.Background()))
 }

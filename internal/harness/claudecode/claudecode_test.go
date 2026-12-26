@@ -106,3 +106,19 @@ func TestDecodeUsageWindowsAbsentWithoutRateLimits(t *testing.T) {
 	_, ok := claudecode.Status{}.DecodeUsageWindows([]byte(`{"model":{"display_name":"GLM-5"}}`))
 	require.False(t, ok)
 }
+
+func TestDecodeStatusPrefersComputedContextPercent(t *testing.T) {
+	raw := []byte(`{"model":{"display_name":"GLM-5"},"context_window":{"used_percentage":0,"total_input_tokens":180000,"context_window_size":1000000}}`)
+	info, err := claudecode.Status{}.DecodeStatus(raw)
+	require.NoError(t, err)
+	require.NotNil(t, info.ContextPercent)
+	require.InDelta(t, 18, *info.ContextPercent, 1e-9, "computed from cumulative tokens, not the compact-window percentage")
+}
+
+func TestDecodeStatusFallsBackToUsedPercentage(t *testing.T) {
+	raw := []byte(`{"context_window":{"used_percentage":43}}`)
+	info, err := claudecode.Status{}.DecodeStatus(raw)
+	require.NoError(t, err)
+	require.NotNil(t, info.ContextPercent)
+	require.InDelta(t, 43, *info.ContextPercent, 1e-9)
+}

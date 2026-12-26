@@ -148,6 +148,7 @@ type Options struct {
 	Dir    string
 	Force  bool
 	DryRun bool
+	Global bool
 }
 
 // sections pulls the managed blocks out of the embedded template.
@@ -159,44 +160,117 @@ func sections() (hooks, statusLine, permissions json.RawMessage, err error) {
 	return doc["hooks"], doc["statusLine"], doc["permissions"], nil
 }
 
-// Run scaffolds .claude/settings.json into the target directory and returns
-// the paths it wrote (or would write, in dry-run mode). A missing file gets
-// the full template; a file already managed by agentctl gets only the
-// managed blocks (hooks, statusLine) rewritten — everything else, like a
-// sandbox block, is preserved. Foreign files are refused without Force.
-func Run(opts Options) ([]string, error) {
-	dir := opts.Dir
-	if dir == "" {
-		dir = "."
+func resolveTarget(opts Options) (string, error) {
+	if !opts.Global {
+		dir := opts.Dir
+		if dir == "" {
+			dir = "."
+		}
+		return filepath.Join(dir, ".claude", "settings.json"), nil
 	}
-	target := filepath.Join(dir, ".claude", "settings.json")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home: %w", err)
+	}
+	return filepath.Join(home, ".claude", "settings.json"), nil
+}
 
-	raw, readErr := os.ReadFile(target) // #nosec G304 -- target comes from the operator's command-line argument
-	managed := readErr == nil && strings.Contains(string(raw), hookCommand)
+// mergePreserving rewrites only the managed blocks (hooks, statusLine) and
+// unions permissions; every other top-level key survives untouched.
+func mergePreserving(raw []byte) ([]byte, error) {
+	hooks, statusLine, permissions, err := sections()
+	if err != nil {
+		return nil, err
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	doc["hooks"] = hooks
+	doc["statusLine"] = statusLine
+	doc["permissions"], err = unionPermissions(doc["permissions"], permissions)
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
 
+// unionPermissions merges the template's allow/ask/deny entries into the
+// existing block, keeping existing entries first and deduplicating.
+func unionPermissions(existing, template json.RawMessage) (json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	if len(existing) > 0 {
+		if err := json.Unmarshal(existing, &out); err != nil {
+			return nil, fmt.Errorf("existing permissions: %w", err)
+		}
+	}
+	var tmpl map[string]json.RawMessage
+	if err := json.Unmarshal(template, &tmpl); err != nil {
+		return nil, fmt.Errorf("template permissions: %w", err)
+	}
+	for _, key := range []string{"allow", "ask", "deny"} {
+		var rules []string
+		if raw, ok := out[key]; ok {
+			if err := json.Unmarshal(raw, &rules); err != nil {
+				return nil, fmt.Errorf("existing permissions.%s: %w", key, err)
+			}
+		}
+		var templateRules []string
+		if raw, ok := tmpl[key]; ok {
+			if err := json.Unmarshal(raw, &templateRules); err != nil {
+				return nil, fmt.Errorf("template permissions.%s: %w", key, err)
+			}
+		}
+		seen := map[string]bool{}
+		for _, r := range rules {
+			seen[r] = true
+		}
+		for _, r := range templateRules {
+			if !seen[r] {
+				seen[r] = true
+				rules = append(rules, r)
+			}
+		}
+		encoded, err := json.Marshal(rules)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = encoded
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return encoded, nil
+}
+
+// Run scaffolds agentctl wiring. Project mode writes .claude/settings.json
+// in the target directory; --global merges into ~/.claude/settings.json,
+// preserving every key it does not manage and writing a .agentctl-backup
+// next to the file before the first change.
+func Run(opts Options) ([]string, error) {
+	target, err := resolveTarget(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	raw, readErr := os.ReadFile(target) // #nosec G304 -- operator-selected target
 	var out []byte
 	switch {
 	case readErr != nil:
 		out = []byte(settingsTemplate)
-	case managed:
-		hooks, statusLine, permissions, err := sections()
-		if err != nil {
-			return nil, err
-		}
-		var doc map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &doc); err != nil {
+	case opts.Global:
+		if out, err = mergePreserving(raw); err != nil {
 			return nil, fmt.Errorf("%s: %w", target, err)
 		}
-		doc["hooks"] = hooks
-		doc["statusLine"] = statusLine
-		if _, ok := doc["permissions"]; !ok {
-			doc["permissions"] = permissions
+	case strings.Contains(string(raw), hookCommand):
+		if out, err = mergePreserving(raw); err != nil {
+			return nil, fmt.Errorf("%s: %w", target, err)
 		}
-		out, err = json.MarshalIndent(doc, "", "  ")
-		if err != nil {
-			return nil, fmt.Errorf("encode settings: %w", err)
-		}
-		out = append(out, '\n')
 	case opts.Force:
 		out = []byte(settingsTemplate)
 	default:
@@ -205,6 +279,11 @@ func Run(opts Options) ([]string, error) {
 
 	if opts.DryRun {
 		return []string{target}, nil
+	}
+	if readErr == nil && opts.Global {
+		if err := os.WriteFile(target+".agentctl-backup", raw, 0o600); err != nil {
+			return nil, fmt.Errorf("write backup: %w", err)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return nil, fmt.Errorf("create .claude dir: %w", err)

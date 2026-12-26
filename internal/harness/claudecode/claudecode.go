@@ -94,7 +94,9 @@ type statusInput struct {
 		CurrentDir string `json:"current_dir"`
 	} `json:"workspace"`
 	ContextWindow struct {
-		UsedPercentage *float64 `json:"used_percentage"`
+		UsedPercentage    *float64 `json:"used_percentage"`
+		TotalInputTokens  *int64   `json:"total_input_tokens"`
+		ContextWindowSize *int     `json:"context_window_size"`
 	} `json:"context_window"`
 	Cost struct {
 		TotalCostUSD *float64 `json:"total_cost_usd"`
@@ -122,9 +124,20 @@ func (Status) DecodeStatus(raw []byte) (harness.StatusInfo, error) {
 		model = in.Model.ID
 	}
 	info := harness.StatusInfo{Model: model, Effort: in.Effort.Level, Dir: in.Workspace.CurrentDir}
-	info.ContextPercent = in.ContextWindow.UsedPercentage
+	info.ContextPercent = stableContextPercent(in.ContextWindow.UsedPercentage, in.ContextWindow.TotalInputTokens, in.ContextWindow.ContextWindowSize)
 	info.CostUSD = in.Cost.TotalCostUSD
 	return info, nil
+}
+
+// stableContextPercent prefers full-window usage computed from cumulative
+// tokens: used_percentage tracks the auto-compact window and resets to 0
+// after each compaction, which makes the segment jump.
+func stableContextPercent(usedPercentage *float64, totalTokens *int64, windowSize *int) *float64 {
+	if totalTokens != nil && windowSize != nil && *windowSize > 0 {
+		pct := float64(*totalTokens) / float64(*windowSize) * 100
+		return &pct
+	}
+	return usedPercentage
 }
 
 // DecodeUsageWindows returns harness-reported usage windows (claude.ai
