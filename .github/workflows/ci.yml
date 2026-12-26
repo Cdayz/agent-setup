@@ -21,7 +21,7 @@ jobs:
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@latest
           "$(go env GOPATH)/bin/gosec" -quiet ./...
-      - uses: golangci/golangci-lint-action@v10
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
 
