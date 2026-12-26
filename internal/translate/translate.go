@@ -6,13 +6,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/cdayz/agents-setup/internal/shellwords"
 )
 
 // pythonToUv routes python and pip invocations through uv: plain scripts
 // and -c become `uv run python …`, pip becomes `uv pip`, venv creation
 // becomes `uv venv`. Commands already prefixed with uv are left alone.
 func pythonToUv(command string) (string, bool) {
-	fields, ok := splitShellWords(command)
+	fields, ok := shellwords.Split(command)
 	if !ok || len(fields) < 2 {
 		return "", false
 	}
@@ -46,58 +48,6 @@ func For(target, command string) (string, bool) {
 	}
 }
 
-// splitShellWords splits respecting quotes; ok is false on unterminated quotes.
-func splitShellWords(s string) ([]string, bool) {
-	var out []string
-	var cur strings.Builder
-	inWord := false
-	var quote byte
-	i := 0
-	for i < len(s) {
-		c := s[i]
-		switch {
-		case quote == '\'':
-			if c == '\'' {
-				quote = 0
-			} else {
-				cur.WriteByte(c)
-			}
-		case quote == '"':
-			if c == '"' {
-				quote = 0
-			} else if c == '\\' && i+1 < len(s) {
-				i++
-				cur.WriteByte(s[i])
-			} else {
-				cur.WriteByte(c)
-			}
-		case c == '\'' || c == '"':
-			quote = c
-			inWord = true
-		case c == '\\' && i+1 < len(s):
-			i++
-			cur.WriteByte(s[i])
-		case c == ' ' || c == '\t':
-			if inWord {
-				out = append(out, cur.String())
-				cur.Reset()
-				inWord = false
-			}
-		default:
-			cur.WriteByte(c)
-			inWord = true
-		}
-		i++
-	}
-	if quote != 0 {
-		return nil, false
-	}
-	if inWord {
-		out = append(out, cur.String())
-	}
-	return out, true
-}
-
 // quoteOut re-adds shell quoting for operands that need it.
 func quoteOut(s string) string {
 	if strings.ContainsAny(s, " \t'\"\\$*?[](){}|&;<>&") {
@@ -107,7 +57,7 @@ func quoteOut(s string) string {
 }
 
 func grepToRipgrep(command string) (string, bool) {
-	fields, ok := splitShellWords(command)
+	fields, ok := shellwords.Split(command)
 	if !ok || len(fields) < 2 {
 		return "", false
 	}
@@ -259,7 +209,7 @@ func grepToRipgrep(command string) (string, bool) {
 // findToFd translates the name/path subset of find into fd. Boolean
 // expressions (-o/!), -exec and size/time predicates fall back to blocking.
 func findToFd(command string) (string, bool) {
-	fields, ok := splitShellWords(command)
+	fields, ok := shellwords.Split(command)
 	if !ok || len(fields) < 2 {
 		return "", false
 	}
