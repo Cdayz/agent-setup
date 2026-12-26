@@ -83,20 +83,17 @@
     "filesystem": {
       "allowRead": [
         "~/go/pkg/mod",
-        "~/Library/Caches/go-build",
-        "~/Library/Caches/uv",
+        "~/Library/Caches",
         "~/.local/share/uv",
         "~/.cache/pre-commit",
-        "~/.cache/prek"
+        "~/.cache/prek",
+        "~/go/bin"
       ],
       "allowWrite": [
         "~/go/pkg/mod",
-        "~/Library/Caches/go-build",
+        "~/Library/Caches",
         "~/.cache",
-        "~/Library/Caches/uv",
-        "~/.local/share/uv",
-        "~/.cache/pre-commit",
-        "~/.cache/prek"
+        "~/.local/share/uv"
       ]
     },
     "network": {
@@ -106,6 +103,8 @@
         "pypi.org",
         "files.pythonhosted.org",
         "astral.sh",
+        "proxy.golang.org",
+        "sum.golang.org",
         "github.com",
         "codeload.github.com",
         "objects.githubusercontent.com"
