@@ -70,6 +70,7 @@ func newRootCmd(log zerolog.Logger) *cobra.Command {
 type depsOptions struct {
 	noColor  bool
 	width    int
+	maxLines int
 	showCost bool
 	showGit  bool
 }
@@ -102,6 +103,7 @@ func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 		CacheTTL: time.Minute,
 		Now:      time.Now,
 		Width:    opts.width,
+		MaxLines: opts.maxLines,
 		NoColor:  opts.noColor,
 		ShowCost: opts.showCost,
 		ShowGit:  opts.showGit,
@@ -190,13 +192,14 @@ func quotaBaseURL(cfg config.Quota) string {
 func newStatuslineCmd(log zerolog.Logger) *cobra.Command {
 	var noColor bool
 	var width int
+	var maxLines int
 	var showCost bool
 	var noGit bool
 	cmd := &cobra.Command{
 		Use:   "statusline",
 		Short: "render status line (harness JSON on stdin)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			deps, err := buildDeps(log, depsOptions{noColor: noColor, width: width, showCost: showCost, showGit: !noGit})
+			deps, err := buildDeps(log, depsOptions{noColor: noColor, width: width, maxLines: maxLines, showCost: showCost, showGit: !noGit})
 			if err != nil {
 				return err
 			}
@@ -209,6 +212,7 @@ func newStatuslineCmd(log zerolog.Logger) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&noColor, "no-color", os.Getenv("NO_COLOR") != "", "disable ANSI colors")
 	cmd.Flags().IntVar(&width, "width", 10, "usage bar width in characters")
+	cmd.Flags().IntVar(&maxLines, "max-lines", 2, "max rows the line may wrap into when narrow")
 	cmd.Flags().BoolVar(&showCost, "cost", false, "show session cost segment")
 	cmd.Flags().BoolVar(&noGit, "no-git", false, "hide worktree dir, branch, and dirty count")
 	return cmd

@@ -156,10 +156,23 @@ func fitRunes(line string) int {
 func TestRenderWideTerminalKeepsEverything(t *testing.T) {
 	info, u, opts := fullSample()
 	opts.TermWidth = 300
+	opts.MaxLines = 2
 	line := statusline.Render(info, u, opts)
 	require.Contains(t, line, "~/Sources/pet-projects/agents-setup")
 	require.Contains(t, line, "$0.15")
 	require.Contains(t, line, "week")
+	rows := strings.Split(line, "\n")
+	require.Len(t, rows, 2, "the default layout is two rows even on a wide terminal")
+	require.Contains(t, rows[0], "ctx", "bars live on the first row")
+	require.Contains(t, rows[1], "$0.15", "cost lives on the centered second row")
+}
+
+func TestRenderWithoutBarsKeepsSingleLine(t *testing.T) {
+	info := harness.StatusInfo{Model: "GLM-5", Dir: "/repo", GitBranch: "master"}
+	line := statusline.Render(info, usage.Usage{}, statusline.Options{
+		Width: 10, TermWidth: 100, MaxLines: 2, Now: renderNow, NoColor: true, EmptyHint: "run agentctl quota refresh",
+	})
+	require.NotContains(t, line, "\n", "nothing to widen or center — one line")
 }
 
 func TestRenderTightTerminalDropsOptionalSegments(t *testing.T) {
@@ -181,16 +194,59 @@ func TestRenderCrushedTerminalDropsWeek(t *testing.T) {
 	require.Contains(t, line, "5h", "five-hour window stays")
 }
 
-func TestRenderMiniTerminalKeepsOneCharHints(t *testing.T) {
+func TestRenderMiniTerminalShowsNumbersWithoutBars(t *testing.T) {
 	info, u, opts := fullSample()
 	opts.TermWidth = 45
 	line := statusline.Render(info, u, opts)
 	require.LessOrEqual(t, fitRunes(line), 45, "line must fit the terminal")
-	require.Contains(t, line, "c░42%", "context window compresses to a one-char label")
-	require.Contains(t, line, "w░12%", "weekly window comes back as a one-char hint")
+	require.NotContains(t, line, "░", "the mini rung drops progress bars")
+	require.Contains(t, line, "c42%", "context window keeps a one-char label and the number")
+	require.Contains(t, line, "w12%", "weekly window comes back as a one-char hint and the number")
 	require.Contains(t, line, " ~a", "dir compresses to tilde plus first letter")
 	require.Equal(t, "m", line[strings.LastIndex(line, "| ")+2:], "branch compresses to its first letter")
 	require.NotContains(t, line, "(high)", "effort drops at the mini rung")
+}
+
+func TestRenderNarrowTerminalWrapsIntoRows(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 130
+	opts.MaxLines = 2
+	line := statusline.Render(info, u, opts)
+	rows := strings.Split(line, "\n")
+	require.LessOrEqual(t, len(rows), 2, "wraps into at most two rows")
+	for _, row := range rows {
+		require.LessOrEqual(t, fitRunes(row), 130, "each row fits the terminal")
+	}
+	require.Contains(t, line, "~/Sources/pet-projects/agents-setup", "wrapping keeps the full dir")
+	require.Contains(t, line, "$0.15", "wrapping keeps the cost")
+	require.Contains(t, line, "week", "wrapping keeps every window")
+}
+
+func TestRenderMaxLinesOneKeepsSingleLine(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 130
+	opts.MaxLines = 1
+	line := statusline.Render(info, u, opts)
+	require.NotContains(t, line, "\n", "one row means no wrapping")
+	require.LessOrEqual(t, fitRunes(line), 130, "line must fit the terminal")
+}
+
+func TestRenderWrappedRowsKeepBarsOnFirstRow(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 130
+	opts.MaxLines = 2
+	line := statusline.Render(info, u, opts)
+	rows := strings.Split(line, "\n")
+	require.Len(t, rows, 2, "the sample wraps into two rows at this width")
+	require.Contains(t, rows[0], "ctx", "bars stay on the first row")
+	require.Contains(t, rows[0], "5h")
+	require.Contains(t, rows[0], "week")
+	require.Contains(t, rows[1], "~/Sources/pet-projects/agents-setup", "dir moves to the second row")
+	require.NotContains(t, rows[1], "ctx", "bars never slide to the second row")
+	require.True(t, strings.HasPrefix(rows[1], "\u2800"), "the second row is centered with unstrippable blanks")
+	require.LessOrEqual(t, fitRunes(rows[0]), 130, "the first row fits the terminal")
+	require.GreaterOrEqual(t, fitRunes(rows[0]), 128, "the bars absorb the slack")
+	require.LessOrEqual(t, fitRunes(rows[1]), 130, "the second row fits the terminal")
 }
 
 func TestTerminalWidthPrefersColumns(t *testing.T) {

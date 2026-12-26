@@ -44,6 +44,7 @@ type Deps struct {
 
 	Now      func() time.Time
 	Width    int
+	MaxLines int
 	NoColor  bool
 	ShowCost bool
 	ShowGit  bool
@@ -91,6 +92,7 @@ func (d Deps) RunStatusline(ctx context.Context) error {
 	fmt.Fprintln(d.Stdout, statusline.Render(info, u, statusline.Options{
 		Width:     d.Width,
 		TermWidth: termWidth,
+		MaxLines:  d.MaxLines,
 		Now:       now(),
 		NoColor:   d.NoColor,
 		EmptyHint: hint,
