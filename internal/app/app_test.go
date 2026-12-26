@@ -54,9 +54,17 @@ func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *b
 
 func TestRunPreToolHookRewritesGrepToRipgrep(t *testing.T) {
 	deps, stdout := testDeps(t, `{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"grep -n foo ."}}`, fixedUsage{})
+	deps.AuditPath = filepath.Join(t.TempDir(), "audit.jsonl")
+	deps.Audit = audit.New(deps.AuditPath)
 	require.NoError(t, deps.RunPreToolHook(context.Background()))
 	require.Contains(t, stdout.String(), `"permissionDecision":"allow"`)
 	require.Contains(t, stdout.String(), `"updatedInput":{"command":"rg -n -- foo ."}`)
+
+	entries, err := audit.ReadAll(deps.AuditPath)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "rewrite", entries[0].Decision, "successful rewrites are recorded as rewrite, not allow")
+	require.Contains(t, entries[0].Detail, "grep -n foo . → rg -n -- foo .")
 }
 
 func TestRunPreToolHookDeniesUntranslatableGrep(t *testing.T) {

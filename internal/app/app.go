@@ -127,12 +127,20 @@ func (d Deps) RunPreToolHook(ctx context.Context) error {
 				}
 			}
 		}
+		auditDecision := string(decision.Kind)
+		detail := firstNonEmpty(call.Command, call.FilePath)
+		if decision.RewriteCommand != "" {
+			// Rewrites get their own decision word: "allow" would hide the
+			// fact that the model's command was replaced.
+			auditDecision = "rewrite"
+			detail = detail + " → " + decision.RewriteCommand
+		}
 		d.Audit.Record(audit.Entry{
 			SessionID: call.SessionID,
 			ToolName:  call.ToolName,
-			Decision:  string(decision.Kind),
+			Decision:  auditDecision,
 			RuleID:    rule.ID,
-			Detail:    firstNonEmpty(call.Command, call.FilePath),
+			Detail:    detail,
 		})
 	}
 	d.emit(d.PreTool.EncodePreToolDecision(decision))

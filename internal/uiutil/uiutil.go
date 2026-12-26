@@ -32,14 +32,14 @@ func ColorForPercent(percent float64) string {
 }
 
 // ColorForDecision maps a decision word to its ANSI color: deny is bold
-// red, advise yellow, allow green, anything else plain.
+// red, advise yellow, allow and rewrite green, anything else plain.
 func ColorForDecision(decision string) string {
 	switch decision {
 	case "deny":
 		return "\033[1;31m"
 	case "advise":
 		return "\033[33m"
-	case "allow":
+	case "allow", "rewrite":
 		return "\033[32m"
 	default:
 		return ""

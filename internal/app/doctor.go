@@ -24,6 +24,9 @@ func DoctorRows(lookPath func(string) (string, error), goos string) []Check {
 	rows := []Check{
 		{Name: "rg", Purpose: "the hook teaches the model to use it", Hint: "brew install ripgrep / apt install ripgrep", Required: true},
 		{Name: "fd", Purpose: "the hook teaches the model to use it", Hint: "brew install fd / apt install fd-find", Required: true},
+		{Name: "uv", Purpose: "the hook rewrites python/pip into uv", Hint: "brew install uv / curl -LsSf astral.sh/uv/install.sh | sh", Required: true},
+		{Name: "pre-commit", Purpose: "repo hooks runner", Hint: "uv tool install pre-commit", Required: false},
+		{Name: "prek", Purpose: "fast pre-commit alternative", Hint: "uv tool install prek", Required: false},
 		{Name: "ast-grep", Purpose: "structural search the hook points to", Hint: "brew install ast-grep / npm i -g @ast-grep/cli", Required: false},
 		{Name: "ast-index", Purpose: "symbol search and refs/usages", Hint: "see the ast-index docs", Required: false},
 		{Name: "git", Purpose: "statusline branch and dirty count", Hint: "xcode-select --install / apt install git", Required: true},
