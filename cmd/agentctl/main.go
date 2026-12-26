@@ -267,16 +267,26 @@ func newInstallCmd(_ zerolog.Logger) *cobra.Command {
 			if len(args) == 1 {
 				dir = args[0]
 			}
-			paths, err := install.Run(install.Options{Dir: dir, Force: force, DryRun: dryRun, Global: global})
+			opts := install.Options{Dir: dir, Force: force, Global: global, Color: os.Getenv("NO_COLOR") == ""}
+			if dryRun {
+				plan, err := install.Plan(opts)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(os.Stdout, "would write %s\n", plan.Target)
+				if plan.Changed {
+					fmt.Fprint(os.Stdout, plan.Diff)
+				} else {
+					fmt.Fprintln(os.Stdout, "already up to date — no changes")
+				}
+				return nil
+			}
+			paths, err := install.Run(opts)
 			if err != nil {
 				return err
 			}
 			for _, p := range paths {
-				if dryRun {
-					fmt.Fprintf(os.Stdout, "would write %s\n", p)
-				} else {
-					fmt.Fprintf(os.Stdout, "wrote %s\n", p)
-				}
+				fmt.Fprintf(os.Stdout, "wrote %s\n", p)
 			}
 			return nil
 		},

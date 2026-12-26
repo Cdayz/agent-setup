@@ -102,6 +102,24 @@ func TestDryRunWritesNothing(t *testing.T) {
 	require.True(t, os.IsNotExist(err))
 }
 
+func TestPlanReportsChangedThenUpToDate(t *testing.T) {
+	dir := t.TempDir()
+	opts := install.Options{Dir: dir, Color: false}
+
+	plan, err := install.Plan(opts)
+	require.NoError(t, err)
+	require.True(t, plan.Changed)
+	require.Contains(t, plan.Diff, "+")
+
+	_, err = install.Run(opts)
+	require.NoError(t, err)
+
+	plan, err = install.Plan(opts)
+	require.NoError(t, err)
+	require.False(t, plan.Changed, "second run must be a no-op")
+	require.Empty(t, plan.Diff)
+}
+
 func TestRunGlobalMergesAndUnionsPermissions(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -112,7 +130,8 @@ func TestRunGlobalMergesAndUnionsPermissions(t *testing.T) {
   "apiKeyHelper": "/Users/x/helper.sh",
   "env": {"ANTHROPIC_BASE_URL": "https://api.z.ai"},
   "model": "haiku",
-  "permissions": {"allow": ["Bash(ls:*)"], "deny": ["Read(~/.ssh/**)"]}
+  "permissions": {"allow": ["Bash(ls:*)"], "deny": ["Read(~/.ssh/**)"]},
+  "sandbox": {"enabled": true, "filesystem": {"allowWrite": ["~/custom-cache"]}, "network": {"allowedDomains": ["internal.corp"]}}
 }`), 0o600))
 
 	paths, err := install.Run(install.Options{Global: true})
@@ -131,6 +150,16 @@ func TestRunGlobalMergesAndUnionsPermissions(t *testing.T) {
 	allow := perms["allow"].([]any)
 	require.Contains(t, allow, "Bash(ls:*)", "existing allow entries stay first")
 	require.Contains(t, allow, "Bash(rg:*)", "template allow entries are unioned")
+
+	sandbox := doc["sandbox"].(map[string]any)
+	fs := sandbox["filesystem"].(map[string]any)
+	writePaths := fs["allowWrite"].([]any)
+	require.Contains(t, writePaths, "~/custom-cache", "existing cache paths survive")
+	require.Contains(t, writePaths, "~/Library/Caches/uv", "uv cache path is unioned in")
+	require.Contains(t, writePaths, "~/.cache/prek", "prek cache path is unioned in")
+	domains := sandbox["network"].(map[string]any)["allowedDomains"].([]any)
+	require.Contains(t, domains, "internal.corp", "existing network domains survive")
+	require.Contains(t, domains, "pypi.org", "pypi domain is unioned in")
 
 	backup, err := os.ReadFile(target + ".agentctl-backup")
 	require.NoError(t, err)

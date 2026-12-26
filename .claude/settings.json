@@ -80,7 +80,11 @@
       "Bash(ast-index refs:*)",
       "Bash(ast-index outline:*)",
       "Bash(agentctl:*)",
-      "Bash(task:*)"
+      "Bash(task:*)",
+      "Bash(uv:*)",
+      "Bash(uvx:*)",
+      "Bash(pre-commit run:*)",
+      "Bash(prek:*)"
     ],
     "ask": [
       "Bash(git push:*)",
@@ -135,10 +139,22 @@
     "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
     "filesystem": {
+      "allowRead": [
+        "~/go/pkg/mod",
+        "~/Library/Caches/go-build",
+        "~/Library/Caches/uv",
+        "~/.local/share/uv",
+        "~/.cache/pre-commit",
+        "~/.cache/prek"
+      ],
       "allowWrite": [
         "~/go/pkg/mod",
         "~/Library/Caches/go-build",
-        "~/.cache"
+        "~/.cache",
+        "~/Library/Caches/uv",
+        "~/.local/share/uv",
+        "~/.cache/pre-commit",
+        "~/.cache/prek"
       ]
     },
     "network": {

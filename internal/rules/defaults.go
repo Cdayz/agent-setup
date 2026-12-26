@@ -123,6 +123,15 @@ var defaultRules = []Rule{
 		TranslateTo:  "fd",
 	},
 	{
+		ID:              "prefer-uv",
+		Tools:           []string{"Bash"},
+		CommandRegex:    `\b(?:python3?|pip3?)\b`,
+		CommandNotRegex: `^\s*uv\b`,
+		Decision:        DecisionDeny,
+		Reason:          "python/pip is disabled: use uv — `uv run python SCRIPT`, `uv pip install PKG` (uv manages the project venv and interpreters).",
+		TranslateTo:     "uv",
+	},
+	{
 		ID:       "prefer-structural-search",
 		Tools:    []string{"Grep"},
 		Decision: DecisionAdvise,

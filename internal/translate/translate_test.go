@@ -101,6 +101,40 @@ func TestFindToFd(t *testing.T) {
 	}
 }
 
+func TestPythonToUv(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		want    string
+		wantOK  bool
+	}{
+		{"plain script", "python script.py", "uv run python script.py", true},
+		{"python3 with flag", "python3 -c 'print(1)'", "uv run python3 -c 'print(1)'", true},
+		{"module run", "python -m pytest tests/", "uv run python -m pytest tests/", true},
+		{"venv becomes uv venv", "python -m venv .venv", "uv venv .venv", true},
+		{"pip install", "pip install requests", "uv pip install requests", true},
+		{"pip3 install", "pip3 install -r requirements.txt", "uv pip install -r requirements.txt", true},
+		{"quoted args", "python 'my script.py' --flag", "uv run python 'my script.py' --flag", true},
+
+		{"already uv run rejected", "uv run python script.py", "", false},
+		{"already uv pip rejected", "uv pip list", "", false},
+		{"bare interpreter rejected", "python", "", false},
+		{"unterminated quote rejected", "python 'script.py", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := translate.For("uv", tt.command)
+			if !tt.wantOK {
+				require.False(t, ok)
+				return
+			}
+			require.True(t, ok)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestForUnknownTargetFails(t *testing.T) {
 	_, ok := translate.For("ripgrep", "grep foo .")
 	require.False(t, ok)

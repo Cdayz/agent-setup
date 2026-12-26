@@ -8,6 +8,29 @@ import (
 	"strings"
 )
 
+// pythonToUv routes python and pip invocations through uv: plain scripts
+// and -c become `uv run python …`, pip becomes `uv pip`, venv creation
+// becomes `uv venv`. Commands already prefixed with uv are left alone.
+func pythonToUv(command string) (string, bool) {
+	fields, ok := splitShellWords(command)
+	if !ok || len(fields) < 2 {
+		return "", false
+	}
+	prog := filepath.Base(fields[0])
+	rest := strings.Join(fields[1:], " ")
+	switch prog {
+	case "python", "python3":
+		if fields[1] == "-m" && len(fields) > 2 && fields[2] == "venv" {
+			return "uv venv " + strings.Join(fields[3:], " "), true
+		}
+		return "uv run " + command, true
+	case "pip", "pip3":
+		return "uv pip " + rest, true
+	default:
+		return "", false
+	}
+}
+
 // For rewrites command into the tool named by target; ok is false whenever
 // the mapping is uncertain — the caller should fall back to blocking.
 func For(target, command string) (string, bool) {
@@ -16,6 +39,8 @@ func For(target, command string) (string, bool) {
 		return grepToRipgrep(command)
 	case "fd":
 		return findToFd(command)
+	case "uv":
+		return pythonToUv(command)
 	default:
 		return "", false
 	}
