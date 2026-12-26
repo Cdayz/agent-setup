@@ -1,36 +1,47 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash|Grep|Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.local/bin/agentctl hook pretool-use",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {
-            "type": "command",
             "command": "~/.local/bin/agentctl guard secrets",
-            "timeout": 30
+            "timeout": 30,
+            "type": "command"
           }
-        ]
+        ],
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit"
       },
       {
-        "matcher": "Bash|Read|Grep|Glob|Task",
         "hooks": [
           {
-            "type": "command",
             "command": "~/.local/bin/agentctl guard redact",
-            "timeout": 30
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash|Read|Grep|Glob|Task"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "~/.local/bin/agentctl hook pretool-use",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash|Grep|Edit|Write|MultiEdit|NotebookEdit"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "~/.local/bin/agentctl setup --quiet",
+            "timeout": 10,
+            "type": "command"
           }
         ]
       }
@@ -94,7 +105,9 @@
       "Bash(uv:*)",
       "Bash(uvx:*)",
       "Bash(pre-commit run:*)",
-      "Bash(prek:*)"
+      "Bash(prek:*)",
+      "Bash(make:*)",
+      "Bash(prek run:*)"
     ],
     "ask": [
       "Bash(git push:*)",
@@ -141,13 +154,18 @@
       "Bash(doas:*)",
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
-      "Bash(chmod -R 777:*)"
+      "Bash(chmod -R 777:*)",
+      "Read(~/.config/sops/**)",
+      "Read(~/.kube/**)",
+      "Read(~/.claude/.credentials.json)",
+      "Bash(security *)",
+      "Bash(sudo security *)"
     ]
   },
   "sandbox": {
-    "enabled": true,
-    "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true,
+    "enabled": true,
     "filesystem": {
       "allowRead": [
         "~/go/pkg/mod",
@@ -155,7 +173,10 @@
         "~/Library/Caches/uv",
         "~/.local/share/uv",
         "~/.cache/pre-commit",
-        "~/.cache/prek"
+        "~/.cache/prek",
+        "~/Library/Caches",
+        "~/go/bin",
+        "~/.config/gh"
       ],
       "allowWrite": [
         "~/go/pkg/mod",
@@ -164,18 +185,29 @@
         "~/Library/Caches/uv",
         "~/.local/share/uv",
         "~/.cache/pre-commit",
-        "~/.cache/prek"
+        "~/.cache/prek",
+        "~/Library/Caches"
       ]
     },
     "network": {
+      "allowAllUnixSockets": false,
       "allowLocalBinding": true,
-      "allowAllUnixSockets": false
+      "allowedDomains": [
+        "pypi.org",
+        "files.pythonhosted.org",
+        "astral.sh",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "github.com",
+        "codeload.github.com",
+        "objects.githubusercontent.com"
+      ]
     }
   },
   "statusLine": {
-    "type": "command",
     "command": "~/.local/bin/agentctl statusline",
     "padding": 0,
-    "refreshInterval": 10
+    "refreshInterval": 10,
+    "type": "command"
   }
 }
