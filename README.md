@@ -27,6 +27,19 @@ agentctl completion bash > ~/.local/share/bash-completion/completions/agentctl
 
 Tool expectations: `rg`, `fd`, `ast-grep` (`ast-grep`/`sg`), `ast-index` — all optional; the hook only references them in its messages.
 
+## Shared agents config (~/.agents)
+
+`agentctl setup` wires one canonical config dir into harness locations, idempotently. The canonical content itself lives in this repo under `home/` — on a new machine clone the repo, point `~/.agents` at `<repo>/home`, run `agentctl setup`:
+
+- `~/.agents/skills` — skill packs, wired as `~/.claude/skills`
+- `~/.agents/AGENTS.md` — the agents constitution, wired as `~/.claude/CLAUDE.md` (seeded empty when missing)
+- `~/.agents/memory/<project-slug>` — shared per-project memory: every `~/.claude/projects/<slug>/memory` on the machine is adopted (moved) into `~/.agents/memory` and replaced with a symlink, so all agents write one memory per project
+- `~/.agents/memory/MEMORY.md` — global memory index, seeded empty
+
+`home/memory/` is gitignored — memories are machine-local and private; skills and the constitution are the tracked, shared part.
+
+Existing harness content with no canonical copy is adopted automatically. A destination that already holds unrelated real content is skipped and reported — rerun with `--force` to replace it (old content moves to `*.agentctl-backup`). `--dry-run` prints the plan without changes. Wire a newly created project by running `agentctl setup` again.
+
 ## Status line
 
 Wire it in `.claude/settings.json`:
@@ -41,13 +54,13 @@ Wire it in `.claude/settings.json`:
 }
 ```
 
-Output format (ANSI colored, thresholds green < 50 / yellow < 80 / red >= 80):
+Output format (ANSI colored, thresholds green < 50 / yellow < 80 / red >= 80; reset time is dim, no "resets" word):
 
 ```
-GLM-5 (high) | ctx ██░░░░░░░░ 18% | 5h ████████░░ 42% resets 2h0m | week ██░░░░░░░░ 12% resets 6d0h | ~/Sources/repo | master ±3
+GLM-5 (high) | ctx ██░░░░░░░░ 18% | 5h ████████░░ 42% 2h0m | week ██░░░░░░░░ 12% 6d0h | ~/Sources/repo | master ±3
 ```
 
-Segments: model (effort) | context window | usage windows | workdir | git branch ±dirty. Flags: `--cost` adds a session-cost segment, `--no-git` hides the workdir/git pair.
+The line adapts to the terminal: Claude Code exports `COLUMNS` for statusline commands and refreshes it on every render, so the line always fits (4 columns are reserved for harness padding). A degradation ladder shrinks bars, drops optional segments (hint, cost, weekly window) and abbreviates the dir level by level — `~/S/p/agents-setup`, then `~/agents-setup`; on a truly narrow terminal every segment compresses to a 1-2 char identifier instead of vanishing — one-char window labels (`c`/`5`/`w`) with one-cell bars, `~a` for the dir, first letter of the branch. Flags: `--cost` adds a session-cost segment, `--no-git` hides the workdir/git pair.
 
 ## Commands
 
@@ -61,6 +74,7 @@ Segments: model (effort) | context window | usage windows | workdir | git branch
 | `agentctl rules list \| test` | print rules / evaluate a synthetic call |
 | `agentctl audit show \| stats` | inspect hook decisions |
 | `agentctl install [dir]` | scaffold `.claude/settings.json` into a repo (`--force`, `--dry-run`) |
+| `agentctl setup` | converge `~/.agents` wiring into `~/.claude` — skills, constitution, per-project shared memory (`--force`, `--dry-run`) |
 | `agentctl doctor` | check tools, config, and quota token |
 
 Usage source selection, in order:

@@ -49,6 +49,10 @@ type Deps struct {
 	ShowGit  bool
 	Home     string
 
+	// TermWidth reports the terminal width the line should fit; nil or a
+	// zero result disables adaptive degradation.
+	TermWidth func() int
+
 	// GitInfo reports the branch and dirty-entry count for a directory; ok
 	// is false outside a git work tree.
 	GitInfo func(dir string) (branch string, dirty int, ok bool)
@@ -80,8 +84,13 @@ func (d Deps) RunStatusline(ctx context.Context) error {
 		u, err = usage.FetchWithCache(ctx, d.Usage, d.Cache, d.CacheTTL, now)
 	}
 	hint := statuslineEmptyHint(err, u)
+	termWidth := 0
+	if d.TermWidth != nil {
+		termWidth = d.TermWidth()
+	}
 	fmt.Fprintln(d.Stdout, statusline.Render(info, u, statusline.Options{
 		Width:     d.Width,
+		TermWidth: termWidth,
 		Now:       now(),
 		NoColor:   d.NoColor,
 		EmptyHint: hint,

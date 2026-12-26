@@ -22,6 +22,8 @@ import (
 	"github.com/cdayz/agents-setup/internal/rules"
 	"github.com/cdayz/agents-setup/internal/secretscan"
 	"github.com/cdayz/agents-setup/internal/secretstore"
+	"github.com/cdayz/agents-setup/internal/setup"
+	"github.com/cdayz/agents-setup/internal/statusline"
 	"github.com/cdayz/agents-setup/internal/translate"
 	"github.com/cdayz/agents-setup/internal/usage"
 	"github.com/cdayz/agents-setup/internal/usage/zai"
@@ -58,6 +60,7 @@ func newRootCmd(log zerolog.Logger) *cobra.Command {
 		newAuditCmd(log),
 		newGuardCmd(log),
 		newInstallCmd(log),
+		newSetupCmd(log),
 		newDoctorCmd(log),
 	)
 	return root
@@ -198,6 +201,10 @@ func newStatuslineCmd(log zerolog.Logger) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			deps.TermWidth = func() int {
+				// Claude Code reserves 4 columns around the status line
+				return max(statusline.TerminalWidth()-4, 0)
+			}
 			return deps.RunStatusline(cmd.Context())
 		},
 	}
@@ -301,6 +308,67 @@ func newInstallCmd(_ zerolog.Logger) *cobra.Command {
 	return cmd
 }
 
+func newSetupCmd(_ zerolog.Logger) *cobra.Command {
+	var force, dryRun bool
+	cmd := &cobra.Command{
+		Use:   "setup",
+		Short: "converge ~/.agents wiring into ~/.claude (skills, constitution, shared memory)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			actions, err := setup.Run(setup.Options{Force: force, DryRun: dryRun})
+			if err != nil {
+				return err
+			}
+			for _, a := range actions {
+				fmt.Fprintln(os.Stdout, renderSetupAction(a, dryRun))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&force, "force", false, "replace unmanaged destinations (old content moves to *.agentctl-backup)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan without touching anything")
+	return cmd
+}
+
+// renderSetupAction formats one convergence step; a dry run prefixes every
+// mutation with "would".
+func renderSetupAction(a setup.Action, dryRun bool) string {
+	switch a.Op {
+	case setup.OpUnchanged:
+		return fmt.Sprintf("unchanged %s", a.Target)
+	case setup.OpLink, setup.OpRelink:
+		verb := "linked"
+		if a.Op == setup.OpRelink {
+			verb = "relinked"
+		}
+		if dryRun {
+			verb = "would " + verb
+		}
+		return fmt.Sprintf("%s %s -> %s", verb, a.Target, a.Source)
+	case setup.OpAdopt:
+		verb := "adopted"
+		if dryRun {
+			verb = "would adopt"
+		}
+		return fmt.Sprintf("%s %s into %s", verb, a.Target, a.Source)
+	case setup.OpReplace:
+		verb := "replaced"
+		if dryRun {
+			verb = "would replace"
+		}
+		return fmt.Sprintf("%s %s -> %s (backup at %s)", verb, a.Target, a.Source, a.Backup)
+	case setup.OpCreate:
+		verb := "created"
+		if dryRun {
+			verb = "would create"
+		}
+		return fmt.Sprintf("%s %s", verb, a.Target)
+	case setup.OpSkip:
+		return fmt.Sprintf("skipped %s: %s", a.Target, a.Reason)
+	default:
+		return fmt.Sprintf("%s %s", a.Op, a.Target)
+	}
+}
+
 func newDoctorCmd(_ zerolog.Logger) *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
@@ -352,7 +420,7 @@ func newTokenCmd(log zerolog.Logger) *cobra.Command {
 		Short: "quota token in the OS keychain",
 	}
 	load := func() (config.Quota, secretstore.Store, error) {
-		file, fileWarnings, err := config.Load(config.Paths())
+		file, fileWarnings, _ := config.Load(config.Paths())
 		for _, w := range fileWarnings {
 			log.Warn().Msg("config: " + w)
 		}

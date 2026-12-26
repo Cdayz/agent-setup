@@ -94,7 +94,7 @@ func TestRunStatuslineRendersModelAndUsage(t *testing.T) {
 	deps, stdout := testDeps(t, `{"model":{"display_name":"GLM-5"}}`, provider)
 	require.NoError(t, deps.RunStatusline(context.Background()))
 	require.Contains(t, stdout.String(), "GLM-5 | 5h")
-	require.Contains(t, stdout.String(), "42% resets 2h0m")
+	require.Contains(t, stdout.String(), "42% 2h0m")
 }
 
 func TestRunStatuslineSurvivesProviderFailure(t *testing.T) {

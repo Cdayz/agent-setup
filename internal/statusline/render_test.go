@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -37,9 +38,10 @@ func TestRenderWithoutEffortOmitsParentheses(t *testing.T) {
 
 func TestRenderUsageSegments(t *testing.T) {
 	line := statusline.Render(harness.StatusInfo{Model: "GLM-5"}, sampleWindows(), plainOptions())
-	require.Contains(t, line, "5h [████░░░░░░] 42% resets 2h0m")
-	require.Contains(t, line, "week [█░░░░░░░░░] 12% resets 6d0h")
+	require.Contains(t, line, "5h [████░░░░░░] 42% 2h0m")
+	require.Contains(t, line, "week [█░░░░░░░░░] 12% 6d0h")
 	require.Contains(t, line, " | ")
+	require.NotContains(t, line, "resets")
 }
 
 func TestRenderColorsUsageByThreshold(t *testing.T) {
@@ -86,8 +88,7 @@ func TestRenderContextAndCostSegments(t *testing.T) {
 	cost := 0.153
 	info := harness.StatusInfo{Model: "GLM-5", ContextPercent: &ctx, CostUSD: &cost}
 	line := statusline.Render(info, usage.Usage{}, statusline.Options{Width: 10, Now: renderNow, NoColor: true, ShowCost: true})
-	require.Contains(t, line, "ctx [████░░░░░░] 42%")
-	require.NotContains(t, line, "ctx [████░░░░░░] 42% resets", "context window has no reset time")
+	require.Contains(t, line, "ctx [████░░░░░░] 42% |", "context window has no reset time")
 	require.Contains(t, line, "$0.15")
 }
 
@@ -126,4 +127,76 @@ func TestRenderSegmentOrder(t *testing.T) {
 	require.Greater(t, weekIdx, fiveHourIdx)
 	require.Greater(t, dirIdx, weekIdx)
 	require.Greater(t, gitIdx, dirIdx)
+}
+
+func fullSample() (harness.StatusInfo, usage.Usage, statusline.Options) {
+	ctx := 42.0
+	cost := 0.153
+	info := harness.StatusInfo{
+		Model:          "GLM-5",
+		Effort:         "high",
+		Dir:            "/Users/cdayz/Sources/pet-projects/agents-setup",
+		GitBranch:      "master",
+		GitDirty:       3,
+		ContextPercent: &ctx,
+		CostUSD:        &cost,
+	}
+	opts := statusline.Options{
+		Width: 10, Now: renderNow, NoColor: true, Home: "/Users/cdayz", ShowCost: true,
+	}
+	return info, sampleWindows(), opts
+}
+
+// fitRunes measures the line the way a terminal does: columns, not bytes
+// (the bar fill runes are three bytes each).
+func fitRunes(line string) int {
+	return utf8.RuneCountInString(line)
+}
+
+func TestRenderWideTerminalKeepsEverything(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 300
+	line := statusline.Render(info, u, opts)
+	require.Contains(t, line, "~/Sources/pet-projects/agents-setup")
+	require.Contains(t, line, "$0.15")
+	require.Contains(t, line, "week")
+}
+
+func TestRenderTightTerminalDropsOptionalSegments(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 130
+	line := statusline.Render(info, u, opts)
+	require.LessOrEqual(t, fitRunes(line), 130, "line must fit the terminal")
+	require.NotContains(t, line, "$0.15", "cost drops first")
+	require.Contains(t, line, "~/S/p/agents-setup", "dir degrades to per-level initials plus the leaf")
+	require.Contains(t, line, "week", "weekly window survives at this width")
+}
+
+func TestRenderCrushedTerminalDropsWeek(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 110
+	line := statusline.Render(info, u, opts)
+	require.LessOrEqual(t, fitRunes(line), 110, "line must fit the terminal")
+	require.NotContains(t, line, "week", "weekly window drops last")
+	require.Contains(t, line, "5h", "five-hour window stays")
+}
+
+func TestRenderMiniTerminalKeepsOneCharHints(t *testing.T) {
+	info, u, opts := fullSample()
+	opts.TermWidth = 45
+	line := statusline.Render(info, u, opts)
+	require.LessOrEqual(t, fitRunes(line), 45, "line must fit the terminal")
+	require.Contains(t, line, "c░42%", "context window compresses to a one-char label")
+	require.Contains(t, line, "w░12%", "weekly window comes back as a one-char hint")
+	require.Contains(t, line, " ~a", "dir compresses to tilde plus first letter")
+	require.Equal(t, "m", line[strings.LastIndex(line, "| ")+2:], "branch compresses to its first letter")
+	require.NotContains(t, line, "(high)", "effort drops at the mini rung")
+}
+
+func TestTerminalWidthPrefersColumns(t *testing.T) {
+	t.Setenv("COLUMNS", "120")
+	require.Equal(t, 120, statusline.TerminalWidth())
+
+	t.Setenv("COLUMNS", " 80 ")
+	require.Equal(t, 80, statusline.TerminalWidth())
 }
