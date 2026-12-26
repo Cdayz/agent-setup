@@ -29,9 +29,10 @@ type Deps struct {
 
 	Log zerolog.Logger
 
-	PreTool harness.PreToolAdapter
-	Status  harness.StatusAdapter
-	Rules   *rules.RuleSet
+	PreTool  harness.PreToolAdapter
+	PostTool harness.PostToolAdapter
+	Status   harness.StatusAdapter
+	Rules    *rules.RuleSet
 
 	Usage    usage.Provider
 	Cache    usage.Cache

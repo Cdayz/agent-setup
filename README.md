@@ -175,6 +175,10 @@ A repository can ship its own policy: `agentctl.rules.json` in the project root 
 - Fault tolerance: a broken JSON or an invalid regex skips that file/rule with a warning — the hook never breaks a session over a bad rule
 - `agentctl rules list` shows the source of every rule (`default` / `project rules` / `user config`)
 
+### Output masking
+
+Secrets a tool reads (a `cat` of an env file, a config dump) reach the model context verbatim. `agentctl guard redact` is a PostToolUse hook that scans the serialized tool response and masks every hit with a `[REDACTED <rule>]` marker **before it reaches the model** — the response JSON is rewritten in place, so any tool's output shape survives (Bash, Read, Grep, anything). Each masking event is audited as `secret-redact`. Patterns are the built-in narrow set; test artifacts (`*_test.go`, `testdata/`, `fixtures/`) are skipped.
+
 ```sh
 echo '{"tool_name":"Bash","tool_input":{"command":"grep -rn x ."}}' | agentctl hook pretool-use
 ```

@@ -92,6 +92,7 @@ func buildDeps(log zerolog.Logger, opts depsOptions) (app.Deps, error) {
 		Stdout:   os.Stdout,
 		Log:      log,
 		PreTool:  claudecode.PreTool{},
+		PostTool: claudecode.PreTool{},
 		Status:   claudecode.Status{},
 		Rules:    ruleSet,
 		CacheTTL: time.Minute,
@@ -493,7 +494,18 @@ func newGuardCmd(log zerolog.Logger) *cobra.Command {
 		Use:   "guard",
 		Short: "post-execution guards",
 	}
-	cmd.AddCommand(secrets)
+	redact := &cobra.Command{
+		Use:   "redact",
+		Short: "mask secrets in tool output (PostToolUse hook)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			deps, err := buildDeps(log, depsOptions{})
+			if err != nil {
+				return err
+			}
+			return deps.RunRedact(cmd.Context())
+		},
+	}
+	cmd.AddCommand(secrets, redact)
 	return cmd
 }
 

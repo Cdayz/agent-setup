@@ -2,7 +2,11 @@
 // decisions, and status payloads. Concrete wire formats live in subpackages.
 package harness
 
-import "github.com/cdayz/agents-setup/internal/usage"
+import (
+	"encoding/json"
+
+	"github.com/cdayz/agents-setup/internal/usage"
+)
 
 // ToolCall is one pre-execution tool invocation, stripped of wire details.
 type ToolCall struct {
@@ -46,6 +50,12 @@ type StatusInfo struct {
 type PreToolAdapter interface {
 	DecodePreToolCall(raw []byte) (ToolCall, error)
 	EncodePreToolDecision(d Decision) []byte
+}
+
+// PostToolAdapter decodes a harness's post-tool-call payload, exposing the
+// raw tool response so a rewrite can stay shape-preserving.
+type PostToolAdapter interface {
+	DecodePostToolCall(raw []byte) (call ToolCall, response json.RawMessage, err error)
 }
 
 // StatusAdapter decodes a harness's statusline stdin payload.

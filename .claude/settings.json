@@ -23,6 +23,16 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Bash|Read|Grep|Glob|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/bin/agentctl guard redact",
+            "timeout": 30
+          }
+        ]
       }
     ]
   },

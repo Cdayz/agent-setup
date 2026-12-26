@@ -82,6 +82,25 @@ func (PreTool) EncodePreToolDecision(d harness.Decision) []byte {
 	return raw
 }
 
+type postToolInput struct {
+	SessionID    string          `json:"session_id"`
+	ToolName     string          `json:"tool_name"`
+	ToolResponse json.RawMessage `json:"tool_response"`
+}
+
+// DecodePostToolCall parses the PostToolUse payload and returns the tool
+// response verbatim — rewrites keep its structure and only replace string
+// contents, so any tool's output shape survives.
+func (PreTool) DecodePostToolCall(raw []byte) (call harness.ToolCall, response json.RawMessage, err error) {
+	var in postToolInput
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return harness.ToolCall{}, nil, fmt.Errorf("claudecode: decode post-tool input: %w", err)
+	}
+	call = harness.ToolCall{SessionID: in.SessionID, ToolName: in.ToolName}
+	response = in.ToolResponse
+	return call, response, nil
+}
+
 type statusInput struct {
 	Model struct {
 		ID          string `json:"id"`

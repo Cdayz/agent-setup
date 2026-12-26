@@ -39,6 +39,7 @@ func testDeps(t *testing.T, stdin string, provider usage.Provider) (app.Deps, *b
 		Stdout:   &stdout,
 		Log:      zerolog.Nop(),
 		PreTool:  claudecode.PreTool{},
+		PostTool: claudecode.PreTool{},
 		Status:   claudecode.Status{},
 		Rules:    ruleSet,
 		Usage:    provider,
