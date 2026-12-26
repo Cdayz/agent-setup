@@ -156,13 +156,24 @@ func TestRunAuditShowWithoutLogErrors(t *testing.T) {
 
 func TestRunSecretGuardFlagsLeak(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "leaked.txt")
-	require.NoError(t, os.WriteFile(path, []byte("token = AKIAIOSFODNN7EXAMPLE\n"), 0o600))
+	require.NoError(t, os.WriteFile(path, []byte("token = leaked-value\n"), 0o600))
 	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Write","tool_input":{"file_path":"`+path+`"}}`, fixedUsage{})
 	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { return "aws-access-key: line 1\n", true, nil }
 
 	err := deps.RunSecretGuard(context.Background())
 	require.ErrorIs(t, err, app.ErrSecretsFound)
 	require.Contains(t, err.Error(), path)
+}
+
+func TestRunSecretGuardSkipsTestArtifacts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scan_test.go")
+	require.NoError(t, os.WriteFile(path, []byte("whatever"), 0o600))
+	deps, _ := testDeps(t, `{"session_id":"s","tool_name":"Write","tool_input":{"file_path":"`+path+`"}}`, fixedUsage{})
+	calls := 0
+	deps.SecretScan = func(context.Context, []byte) (string, bool, error) { calls++; return "", false, nil }
+
+	require.NoError(t, deps.RunSecretGuard(context.Background()))
+	require.Zero(t, calls, "test artifacts must not be scanned")
 }
 
 func TestRunSecretGuardPassesCleanFile(t *testing.T) {

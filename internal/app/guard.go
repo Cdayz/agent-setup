@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"github.com/cdayz/agents-setup/internal/audit"
 )
@@ -36,6 +38,22 @@ func RunGitleaks(ctx context.Context, content []byte) (string, bool, error) {
 	return string(out), false, nil
 }
 
+// isTestArtifact reports whether the path looks like a test fixture —
+// test files contain token-shaped strings by design, so the guard skips
+// them instead of crying wolf.
+func isTestArtifact(path string) bool {
+	if strings.HasSuffix(path, "_test.go") {
+		return true
+	}
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
+		switch part {
+		case "testdata", "fixtures", "fixture", "__fixtures__":
+			return true
+		}
+	}
+	return false
+}
+
 // RunSecretGuard reads a PostToolUse payload from stdin, scans the touched
 // file and returns ErrSecretsFound when gitleaks flags it. Anything else —
 // non-file tools, unreadable files, missing gitleaks — is a silent no-op.
@@ -43,6 +61,10 @@ func (d Deps) RunSecretGuard(ctx context.Context) error {
 	raw, _ := io.ReadAll(io.LimitReader(d.Stdin, stdinLimitBytes))
 	call, err := d.PreTool.DecodePreToolCall(raw)
 	if err != nil || call.FilePath == "" {
+		return nil
+	}
+	if isTestArtifact(call.FilePath) {
+		d.Log.Debug().Str("file", call.FilePath).Msg("secret guard skipped: test artifact")
 		return nil
 	}
 	content, err := os.ReadFile(call.FilePath)
