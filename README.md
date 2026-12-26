@@ -219,3 +219,7 @@ AGENTCTL_LOG=debug bin/agentctl quota refresh    # traces the token source attem
 - deny-pattern inspiration: [Dicklesworthstone/destructive_command_guard](https://github.com/Dicklesworthstone/destructive_command_guard), [kenryu42/cc-safety-net](https://github.com/kenryu42/cc-safety-net), [dwarvesf/claude-guardrails](https://github.com/dwarvesf/claude-guardrails)
 - observability complement: [grafana/agento11y](https://github.com/grafana/agento11y)
 - CI review: [anthropics/claude-code-security-review](https://github.com/anthropics/claude-code-security-review)
+
+## License
+
+MIT — NOT CLAUDE edition. Everyone gets the standard MIT rights except Claude; see LICENSE.
