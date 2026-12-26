@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,8 +32,23 @@ func TestPathsIncludesBothUserConfigLocations(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 
 	paths := config.Paths()
-	require.Contains(t, paths, filepath.Join(home, "Library", "Application Support", "agentctl", "config.json"))
 	require.Contains(t, paths, filepath.Join(home, ".config", "agentctl", "config.json"))
+	if runtime.GOOS == "darwin" {
+		require.Contains(t, paths, filepath.Join(home, "Library", "Application Support", "agentctl", "config.json"))
+	}
+}
+
+func TestUserPathsHasNoDuplicates(t *testing.T) {
+	clearConfigEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	seen := map[string]bool{}
+	for _, p := range config.UserPaths() {
+		require.False(t, seen[p], "duplicate user path: %s", p)
+		seen[p] = true
+	}
 }
 
 func TestPathsSkipsDuplicateXDGLocation(t *testing.T) {

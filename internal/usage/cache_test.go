@@ -24,7 +24,7 @@ func (s *stubProvider) FetchUsage(context.Context) (usage.Usage, error) {
 }
 
 func sampleUsage() usage.Usage {
-	base := time.UnixMilli(1798500000000)
+	base := time.UnixMilli(1798500000000).UTC()
 	return usage.Usage{Windows: []usage.Window{
 		{Label: "5h", UsedPercent: 41.6, ResetsAt: base},
 		{Label: "week", UsedPercent: 12.5, ResetsAt: base.Add(48 * time.Hour)},

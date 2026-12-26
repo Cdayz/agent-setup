@@ -60,13 +60,15 @@ func UserPaths() []string {
 		return []string{filepath.Join(xdg, "agentctl", "config.json")}
 	}
 	var paths []string
+	userConfig := ""
 	if userDir, err := os.UserConfigDir(); err == nil {
-		paths = append(paths, filepath.Join(userDir, "agentctl", "config.json"))
+		userConfig = filepath.Join(userDir, "agentctl", "config.json")
+		paths = append(paths, userConfig)
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		xdg := filepath.Join(home, ".config", "agentctl", "config.json")
-		if userDir, err := os.UserConfigDir(); err != nil || filepath.Dir(xdg) != userDir {
-			paths = append(paths, xdg)
+		xdgDefault := filepath.Join(home, ".config", "agentctl", "config.json")
+		if xdgDefault != userConfig {
+			paths = append(paths, xdgDefault)
 		}
 	}
 	return paths
