@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/spf13/cobra"
 
+	"github.com/cdayz/agents-setup/home"
 	"github.com/cdayz/agents-setup/internal/app"
 	"github.com/cdayz/agents-setup/internal/audit"
 	"github.com/cdayz/agents-setup/internal/config"
@@ -299,6 +300,15 @@ func newInstallCmd(_ zerolog.Logger) *cobra.Command {
 			for _, p := range paths {
 				fmt.Fprintf(os.Stdout, "wrote %s\n", p)
 			}
+			if global && !dryRun {
+				actions, err := setup.Run(setup.Options{Force: force, HomeFiles: home.Files})
+				if err != nil {
+					return err
+				}
+				for _, a := range actions {
+					fmt.Fprintln(os.Stdout, renderSetupAction(a, false))
+				}
+			}
 			return nil
 		},
 	}
@@ -314,7 +324,7 @@ func newSetupCmd(_ zerolog.Logger) *cobra.Command {
 		Use:   "setup",
 		Short: "converge ~/.agents wiring into ~/.claude (skills, constitution, shared memory)",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			actions, err := setup.Run(setup.Options{Force: force, DryRun: dryRun})
+			actions, err := setup.Run(setup.Options{Force: force, DryRun: dryRun, HomeFiles: home.Files})
 			if err != nil {
 				return err
 			}
@@ -363,6 +373,12 @@ func renderSetupAction(a setup.Action, dryRun bool) string {
 		verb := "created"
 		if dryRun {
 			verb = "would create"
+		}
+		return fmt.Sprintf("%s %s", verb, a.Target)
+	case setup.OpSync:
+		verb := "synced"
+		if dryRun {
+			verb = "would sync"
 		}
 		return fmt.Sprintf("%s %s", verb, a.Target)
 	case setup.OpSkip:

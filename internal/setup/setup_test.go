@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 )
@@ -120,6 +121,53 @@ func TestRunSecondRunReportsUnchanged(t *testing.T) {
 	for _, a := range actions {
 		require.Equal(t, OpUnchanged, a.Op, "second run must change nothing: %+v", a)
 	}
+}
+
+func TestRunMaterializesEmbeddedHomeOnFreshMachine(t *testing.T) {
+	dirs := newDirs(t)
+	embedded := fstest.MapFS{
+		"AGENTS.md":            &fstest.MapFile{Data: []byte("embedded rules")},
+		"skills/pack/SKILL.md": &fstest.MapFile{Data: []byte("embedded skill")},
+	}
+	require.NoError(t, os.MkdirAll(filepath.Join(dirs.agents, "memory"), 0o755))
+	writeFile(t, filepath.Join(dirs.agents, "memory", "private.md"), "private")
+
+	opts := options(dirs)
+	opts.HomeFiles = embedded
+	_, err := Run(opts)
+	require.NoError(t, err)
+
+	content, err := os.ReadFile(filepath.Join(dirs.agents, "AGENTS.md"))
+	require.NoError(t, err)
+	require.Equal(t, "embedded rules", string(content))
+	skill, err := os.ReadFile(filepath.Join(dirs.agents, "skills", "pack", "SKILL.md"))
+	require.NoError(t, err)
+	require.Equal(t, "embedded skill", string(skill))
+
+	assertSymlink(t, filepath.Join(dirs.claude, "skills"), filepath.Join(dirs.agents, "skills"))
+	private, err := os.ReadFile(filepath.Join(dirs.agents, "memory", "private.md"))
+	require.NoError(t, err)
+	require.Equal(t, "private", string(private), "materialize must never touch memory")
+}
+
+func TestRunSkipsMaterializeWhenAgentsDirIsSymlink(t *testing.T) {
+	dirs := newDirs(t)
+	checkout := filepath.Join(dirs.home, "checkout")
+	writeFile(t, filepath.Join(checkout, "AGENTS.md"), "repo rules")
+	require.NoError(t, os.Remove(dirs.agents), "newDirs pre-creates agents; the symlink replaces it")
+	require.NoError(t, os.Symlink(checkout, dirs.agents))
+
+	embedded := fstest.MapFS{
+		"AGENTS.md": &fstest.MapFile{Data: []byte("embedded rules")},
+	}
+	opts := options(dirs)
+	opts.HomeFiles = embedded
+	_, err := Run(opts)
+	require.NoError(t, err)
+
+	content, err := os.ReadFile(filepath.Join(checkout, "AGENTS.md"))
+	require.NoError(t, err)
+	require.Equal(t, "repo rules", string(content), "repo checkout must stay untouched")
 }
 
 func TestRunWiresExistingProjectMemoryDirs(t *testing.T) {

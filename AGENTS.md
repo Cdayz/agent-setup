@@ -16,6 +16,7 @@ Go tooling for agent harnesses. Single binary `agentctl`: statusline, pre-tool-c
 
 ## Layout
 
+- `home/` — canonical agents-home content (constitution, skills); embedded into the binary by the `home` package, never the memory dir
 - `internal/harness` — neutral contracts (`PreToolAdapter`, `StatusAdapter`); `internal/harness/claudecode` — wire adapter
 - `internal/usage` — `Provider` contract + cache; `internal/usage/zai` — z.ai coding-plan provider
 - `internal/secretstore` — OS keychain interface (macOS `security`, Linux `secret-tool`); backs `agentctl token` and `quota.token_keychain`

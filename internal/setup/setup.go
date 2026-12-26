@@ -21,6 +21,9 @@ type Options struct {
 	ClaudeDir string
 	Force     bool
 	DryRun    bool
+	// HomeFiles is the embedded home content (constitution, skills); nil
+	// disables materialization (tests).
+	HomeFiles fs.FS
 }
 
 type ActionOp string
@@ -32,6 +35,7 @@ const (
 	OpAdopt     ActionOp = "adopt"
 	OpReplace   ActionOp = "replace"
 	OpCreate    ActionOp = "create"
+	OpSync      ActionOp = "synced"
 	OpSkip      ActionOp = "skip"
 )
 
@@ -70,6 +74,11 @@ func Run(opts Options) ([]Action, error) {
 		opts.ClaudeDir = filepath.Join(home, ".claude")
 	}
 
+	materialized, err := MaterializeHome(opts.AgentsDir, opts.HomeFiles)
+	if err != nil {
+		return nil, err
+	}
+
 	memoryLinks, err := collectMemoryLinks(opts)
 	if err != nil {
 		return nil, err
@@ -96,7 +105,7 @@ func Run(opts Options) ([]Action, error) {
 	if len(foreign) > 0 {
 		return nil, fmt.Errorf("%w: %s", ErrForeignEntry, strings.Join(foreign, ", "))
 	}
-	return append(actions, seedActions...), nil
+	return append(materialized, append(actions, seedActions...)...), nil
 }
 
 func staticLinks(opts Options) []link {
