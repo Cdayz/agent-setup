@@ -48,6 +48,21 @@ func For(target, command string) (string, bool) {
 	}
 }
 
+// operatorTokens are shell operators the tokenizers emit; a command
+// containing one is compound and must not be rewritten piecewise.
+var operatorTokens = map[string]bool{
+	"|": true, "||": true, "&&": true, ";": true, "&": true,
+}
+
+func hasOperator(tokens []string) bool {
+	for _, t := range tokens {
+		if operatorTokens[t] {
+			return true
+		}
+	}
+	return false
+}
+
 // quoteOut re-adds shell quoting for operands that need it.
 func quoteOut(s string) string {
 	if strings.ContainsAny(s, " \t'\"\\$*?[](){}|&;<>&") {
@@ -58,7 +73,7 @@ func quoteOut(s string) string {
 
 func grepToRipgrep(command string) (string, bool) {
 	fields, ok := shellwords.Split(command)
-	if !ok || len(fields) < 2 {
+	if !ok || len(fields) < 2 || hasOperator(fields) {
 		return "", false
 	}
 	prog := filepath.Base(fields[0])
@@ -210,7 +225,7 @@ func grepToRipgrep(command string) (string, bool) {
 // expressions (-o/!), -exec and size/time predicates fall back to blocking.
 func findToFd(command string) (string, bool) {
 	fields, ok := shellwords.Split(command)
-	if !ok || len(fields) < 2 {
+	if !ok || len(fields) < 2 || hasOperator(fields) {
 		return "", false
 	}
 	if filepath.Base(fields[0]) != "find" {

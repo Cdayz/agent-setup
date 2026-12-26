@@ -47,6 +47,8 @@ func TestGrepToRipgrep(t *testing.T) {
 		{"unterminated quote rejected", `grep -n "foo .`, "", false},
 		{"not a grep rejected", "rg -n foo .", "", false},
 		{"unknown program rejected", "ag -n foo .", "", false},
+		{"compound pipe rejected", "grep foo | grep bar", "", false},
+		{"compound and rejected", "grep foo && echo done", "", false},
 	}
 
 	for _, tt := range tests {
