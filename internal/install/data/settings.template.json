@@ -103,14 +103,26 @@
       "allowLocalBinding": true,
       "allowAllUnixSockets": false,
       "allowedDomains": [
+        "github.com",
+        "api.github.com",
+        "codeload.github.com",
+        "objects.githubusercontent.com",
+        "raw.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "uploads.github.com",
+        "proxy.golang.org",
+        "sum.golang.org",
         "pypi.org",
         "files.pythonhosted.org",
         "astral.sh",
-        "proxy.golang.org",
-        "sum.golang.org",
-        "github.com",
-        "codeload.github.com",
-        "objects.githubusercontent.com"
+        "api.z.ai",
+        "ghcr.io",
+        "brew.sh",
+        "formulae.brew.sh",
+        "cache.nixos.org",
+        "channels.nixos.org",
+        "controlplane.tailscale.com",
+        "login.tailscale.com"
       ]
     }
   },
