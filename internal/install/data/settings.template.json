@@ -77,55 +77,6 @@
       "Bash(chmod -R 777:*)"
     ]
   },
-  "sandbox": {
-    "enabled": true,
-    "autoAllowBashIfSandboxed": true,
-    "excludedCommands": [
-      "git push *"
-    ],
-    "filesystem": {
-      "allowRead": [
-        "~/go/pkg/mod",
-        "~/Library/Caches",
-        "~/.cache",
-        "~/.local/share/uv",
-        "~/go/bin",
-        "~/.config/gh"
-      ],
-      "allowWrite": [
-        "~/go/pkg/mod",
-        "~/Library/Caches",
-        "~/.cache",
-        "~/.local/share/uv"
-      ]
-    },
-    "network": {
-      "allowLocalBinding": true,
-      "allowAllUnixSockets": false,
-      "allowedDomains": [
-        "github.com",
-        "api.github.com",
-        "codeload.github.com",
-        "objects.githubusercontent.com",
-        "raw.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-        "uploads.github.com",
-        "proxy.golang.org",
-        "sum.golang.org",
-        "pypi.org",
-        "files.pythonhosted.org",
-        "astral.sh",
-        "api.z.ai",
-        "ghcr.io",
-        "brew.sh",
-        "formulae.brew.sh",
-        "cache.nixos.org",
-        "channels.nixos.org",
-        "controlplane.tailscale.com",
-        "login.tailscale.com"
-      ]
-    }
-  },
   "hooks": {
     "SessionStart": [
       {
