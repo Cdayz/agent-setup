@@ -87,9 +87,8 @@
       "allowRead": [
         "~/go/pkg/mod",
         "~/Library/Caches",
+        "~/.cache",
         "~/.local/share/uv",
-        "~/.cache/pre-commit",
-        "~/.cache/prek",
         "~/go/bin",
         "~/.config/gh"
       ],
