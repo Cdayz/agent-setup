@@ -41,6 +41,8 @@ Tool expectations: `rg`, `fd`, `ast-grep` (`ast-grep`/`sg`), `ast-index` — all
 `agentctl setup` wires one canonical config dir into harness locations, idempotently. The canonical content lives in this repo under `home/` and is embedded into the binary (`go:embed`, memory excluded — it is machine-local). Setup materializes the embedded content into a real `~/.agents` dir; when `~/.agents` is a symlink into a repo checkout, it is left untouched — the checkout owns the content:
 
 - `~/.agents/skills` — skill packs, wired as `~/.claude/skills`
+  - [general-code-style](home/skills/general-code-style/SKILL.md) covers implementation and review in any language.
+  - [go-code-style](home/skills/go-code-style/SKILL.md) adds Go rules for formatting, types, resources and concurrency.
 - `~/.agents/AGENTS.md` — the agents constitution, wired as `~/.claude/CLAUDE.md` (seeded empty when missing)
 - `~/.agents/memory/<project-slug>` — shared per-project memory: every `~/.claude/projects/<slug>/memory` on the machine is adopted (moved) into `~/.agents/memory` and replaced with a symlink, so all agents write one memory per project
 - `~/.agents/memory/MEMORY.md` — global memory index, seeded empty

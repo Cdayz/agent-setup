@@ -7,21 +7,30 @@ import (
 	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/cdayz/agents-setup/home"
 )
 
 func TestRunLinksSkillsAndConstitutionIntoClaudeDir(t *testing.T) {
 	dirs := newDirs(t)
-	writeFile(t, filepath.Join(dirs.agents, "skills", "go-style", "SKILL.md"), "skill")
-	writeFile(t, filepath.Join(dirs.agents, "AGENTS.md"), "rules")
+	opts := options(dirs)
+	opts.HomeFiles = home.Files
 
-	_, err := Run(options(dirs))
+	_, err := Run(opts)
 	require.NoError(t, err)
 
 	assertSymlink(t, filepath.Join(dirs.claude, "skills"), filepath.Join(dirs.agents, "skills"))
 	assertSymlink(t, filepath.Join(dirs.claude, "CLAUDE.md"), filepath.Join(dirs.agents, "AGENTS.md"))
-	content, err := os.ReadFile(filepath.Join(dirs.claude, "skills", "go-style", "SKILL.md"))
-	require.NoError(t, err)
-	require.Equal(t, "skill", string(content))
+
+	for _, name := range []string{"general-code-style", "go-code-style"} {
+		path := filepath.Join("skills", name, "SKILL.md")
+		want, err := home.Files.ReadFile(filepath.ToSlash(path))
+		require.NoError(t, err)
+
+		got, err := os.ReadFile(filepath.Join(dirs.claude, path))
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
 }
 
 func TestRunAdoptsExistingClaudeSkillsIntoCanonical(t *testing.T) {

@@ -34,7 +34,8 @@ Rules merge order (earlier wins, rules override by id): `$AGENTCTL_CONFIG` → `
 
 ## Conventions
 
-- Follow the `go-style` skill for all Go code; tests use testify.
+- Apply [general-code-style](home/skills/general-code-style/SKILL.md) when writing or reviewing code.
+- For Go also apply [go-code-style](home/skills/go-code-style/SKILL.md), including in tests.
 - Core packages must not import harness wire formats or provider implementations.
 - Tasks live in `Taskfile.yml` (go-task), not a Makefile.
 - Logging goes through zerolog (`internal/logging`), never `fmt` to stderr; `fmt` stays only for stdout data output.
